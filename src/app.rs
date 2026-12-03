@@ -121,7 +121,7 @@ impl Pdvim {
         style.visuals.widgets.noninteractive.corner_radius = egui::CornerRadius::ZERO;
         style.visuals.selection.bg_fill = color(&config.appearance.selection).unwrap();
         style.visuals.selection.stroke =
-            egui::Stroke::new(1.0, color(&config.appearance.accent).unwrap());
+            egui::Stroke::new(1.0_f32, color(&config.appearance.accent).unwrap());
         style.visuals.override_text_color = Some(color(&config.appearance.foreground).unwrap());
         style.override_font_id = Some(egui::FontId::monospace(config.appearance.font_size));
         style.spacing.item_spacing = vec2(8.0, 6.0);

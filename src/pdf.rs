@@ -438,7 +438,9 @@ pub fn check(library: Option<&Path>, path: Option<&Path>) -> Result<()> {
             bail!("Invalid bitmap length");
         }
         let nonwhite = rgba
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .filter(|p| p[0] < 240 || p[1] < 240 || p[2] < 240)
             .count();
         println!(
@@ -488,7 +490,14 @@ mod tests {
                 .render_with_config(&PdfRenderConfig::new().set_target_width(1200))
                 .unwrap();
             let rgba = bitmap.as_rgba_bytes();
-            assert!(rgba.chunks_exact(4).filter(|p| p[0] < 128).count() > 100);
+            assert!(
+                rgba.as_chunks::<4>()
+                    .0
+                    .iter()
+                    .filter(|p| p[0] < 128)
+                    .count()
+                    > 100
+            );
             let (w, h) = (bitmap.width() as usize, bitmap.height() as usize);
             let mut ink = 0;
             for y in
