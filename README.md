@@ -159,11 +159,29 @@ skip_sensitive_dirs = true
 ```
 
 All specified shortcuts are named actions in `[keys]`; picker/search input
-controls are in `[picker_keys]`. An empty array disables a binding. Prefix
+controls are in `[picker_keys]`, and input history uses `[history_keys]`.
+An empty array disables a binding. Prefix
 conflicts and invalid settings produce a startup error, rather than silently
 choosing one action. Printable bindings use logical characters, including on
 non-US keyboard layouts. UI spacing is in logical pixels; page textures are
 rendered at the display's physical pixel density.
+
+PDF search (`/` and `?`), commands (`:`), and file queries each keep a separate
+history of the last ten distinct confirmed entries, shared across windows and
+restarts. In commands, the executed command's full name is saved, not the fuzzy
+abbreviation. `Up` starts with the newest entry; repeated `Up`/`Down` browse the
+history. `Down` past the newest entry restores the draft. Recalled text remains
+editable, and only `Enter` or selecting a result confirms it. Cancelled and blank
+inputs are not saved. In pickers, `Ctrl+n`/`Ctrl+p` (or `Ctrl+j`/`Ctrl+k`) always
+select results; arrows select results when not consumed by history. TOC and
+bookmark lists keep their normal arrow navigation. The history is stored in the
+local `state.db`, not in the configuration file.
+
+```toml
+[history_keys]
+previous = ["<Up>"]
+next = ["<Down>"]
+```
 
 Page textures are rendered to the exact physical width and height of their
 pixel-aligned display rectangle. This avoids a second interpolation of already

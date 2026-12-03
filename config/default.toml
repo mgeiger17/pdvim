@@ -89,3 +89,9 @@ accept = ["<Enter>"]
 cancel = ["<Esc>"]
 parent_directory = ["<Alt-Up>"]
 
+# History takes precedence over picker navigation when recalling saved input.
+# Ctrl+n / Ctrl+p always navigate results. Down restores the original draft.
+[history_keys]
+previous = ["<Up>"]
+next = ["<Down>"]
+

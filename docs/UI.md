@@ -64,6 +64,10 @@ Opening a picker or search field disables document link activation.
 - `commands` and `input`: named actions, logical key normalization and sequences.
 - `geometry`: page layout, relative navigation and rotation transforms.
 - `state`: transactional SQLite history, positions and global bookmarks.
+- `input_history`: shared draft-preserving history navigation for search, commands
+  and file queries. Ten distinct confirmed entries per category persist in SQLite.
+  History consumes Up/Down before result selection; Ctrl+n/Ctrl+p still select
+  results. TOC and bookmark navigation is unchanged.
 - `pdf`: a background worker owning PDFium; no PDF handles in the UI.
 - `live`: cancellable metadata-only file monitoring and change debouncing.
 - `picker`: the shared picker and cancellable directory discovery.

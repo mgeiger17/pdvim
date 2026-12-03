@@ -2,6 +2,7 @@ use crate::{
     commands::Action,
     config::{Config, Files, expand_home},
     input,
+    input_history::{HistoryKind, InputHistory},
     state::{Bookmark, Recent},
 };
 use eframe::egui::{self, Color32, RichText};
@@ -40,6 +41,15 @@ pub enum Kind {
     SetBookmark,
     Toc,
 }
+impl Kind {
+    pub(crate) fn history_kind(self) -> Option<HistoryKind> {
+        match self {
+            Self::Commands => Some(HistoryKind::Commands),
+            Self::Files | Self::Recent | Self::Explorer => Some(HistoryKind::Files),
+            _ => None,
+        }
+    }
+}
 pub enum Outcome {
     Selected(Target),
     Cancel,
@@ -65,6 +75,7 @@ pub struct Picker {
     selection_moved: bool,
     scan: Option<Scan>,
     history: HashMap<PathBuf, i64>,
+    pub(crate) input_history: Option<InputHistory>,
 }
 
 impl Picker {
@@ -87,6 +98,7 @@ impl Picker {
             selection_moved: false,
             scan: None,
             history: HashMap::new(),
+            input_history: None,
         }
     }
     pub fn explorer(path: &Path) -> anyhow::Result<Self> {
@@ -180,6 +192,13 @@ impl Picker {
         self.dirty = false;
     }
     pub fn show(&mut self, ctx: &egui::Context, config: &Config) -> Option<Outcome> {
+        let recalled = self
+            .input_history
+            .as_mut()
+            .is_some_and(|history| history.handle(ctx, config, &mut self.query));
+        if recalled {
+            self.query_changed();
+        }
         self.update();
         let character_mode = matches!(
             self.kind,
@@ -265,8 +284,13 @@ impl Picker {
                         _ => "Go to bookmark",
                     });
                 } else {
+                    let id = ui.make_persistent_id("picker-query");
+                    if recalled {
+                        crate::input_history::move_cursor_to_end(ctx, id, &self.query);
+                    }
                     let response = ui.add(
                         egui::TextEdit::singleline(&mut self.query)
+                            .id(id)
                             .desired_width(f32::INFINITY)
                             .font(egui::TextStyle::Monospace)
                             .hint_text("Search"),
@@ -276,12 +300,11 @@ impl Picker {
                         self.focus = false;
                     }
                     if response.changed() {
-                        self.dirty = true;
-                        self.selected = 0;
-                        self.selection_moved = false;
-                        self.filtered.clear();
+                        if let Some(history) = &mut self.input_history {
+                            history.edited();
+                        }
+                        self.query_changed();
                         self.update();
-                        self.scroll_to_selection = true;
                     }
                 }
                 ui.separator();
@@ -388,6 +411,13 @@ impl Picker {
             result = Some(Outcome::Cancel);
         }
         result
+    }
+    fn query_changed(&mut self) {
+        self.dirty = true;
+        self.selected = 0;
+        self.selection_moved = false;
+        self.filtered.clear();
+        self.scroll_to_selection = true;
     }
 }
 

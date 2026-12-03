@@ -8,6 +8,7 @@ use crate::{
     config::{self, Config, color},
     geometry::{self, Layout, PageSize, Position},
     input::{self, Bindings, Sequence},
+    input_history::{HistoryKind, InputHistory},
     pdf::{Glyph, Link, Match, RenderKey, Request, Response, TocEntry, Worker},
     picker::{Kind, Outcome, Picker, Row, Target},
     state::{Bookmark, Store},
@@ -45,6 +46,7 @@ struct SearchBar {
     query: String,
     direction: i32,
     focus: bool,
+    history: InputHistory,
 }
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 struct TextPoint {
@@ -517,6 +519,20 @@ impl Pdvim {
             query,
         });
     }
+    fn input_history(&mut self, kind: HistoryKind) -> InputHistory {
+        match self.store.input_history(kind) {
+            Ok(entries) => InputHistory::new(entries),
+            Err(error) => {
+                self.notify(format!("Cannot load input history: {error}"));
+                InputHistory::new(vec![])
+            }
+        }
+    }
+    fn remember_input(&mut self, kind: HistoryKind, entry: &str) {
+        if let Err(error) = self.store.remember_input(kind, entry) {
+            self.notify(format!("Cannot save input history: {error}"));
+        }
+    }
     fn jump_match(&mut self, opposite: bool) {
         if self.searching {
             self.notify("Search in progress");
@@ -670,6 +686,7 @@ impl Pdvim {
                             -1
                         },
                         focus: true,
+                        history: self.input_history(HistoryKind::Search),
                     });
                 }
             }

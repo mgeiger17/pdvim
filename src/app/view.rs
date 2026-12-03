@@ -114,9 +114,10 @@ impl Pdvim {
             });
     }
     pub(super) fn search_ui(&mut self, ctx: &egui::Context) {
-        if self.search_bar.is_none() {
+        let Some(bar) = &mut self.search_bar else {
             return;
-        }
+        };
+        let recalled = bar.history.handle(ctx, &self.config, &mut bar.query);
         let mut finish = false;
         let mut cancel = false;
         for event in ctx.input(|i| i.events.clone()) {
@@ -135,14 +136,22 @@ impl Pdvim {
                 let bar = self.search_bar.as_mut().unwrap();
                 ui.horizontal_centered(|ui| {
                     ui.label(if bar.direction > 0 { "/" } else { "?" });
+                    let id = ui.make_persistent_id("search-query");
+                    if recalled {
+                        crate::input_history::move_cursor_to_end(ctx, id, &bar.query);
+                    }
                     let response = ui.add(
                         egui::TextEdit::singleline(&mut bar.query)
+                            .id(id)
                             .desired_width((ui.available_width() - 40.0).max(20.0))
                             .font(egui::TextStyle::Monospace),
                     );
                     if bar.focus {
                         response.request_focus();
                         bar.focus = false;
+                    }
+                    if response.changed() {
+                        bar.history.edited();
                     }
                     if tool(ui, icons::X, "Close Search", "") {
                         cancel = true;
@@ -153,10 +162,25 @@ impl Pdvim {
             self.search_bar = None;
         } else if finish {
             let bar = self.search_bar.take().unwrap();
-            self.start_search(bar.query, bar.direction);
+            let query = if bar.query.is_empty() {
+                self.search_query.clone()
+            } else {
+                bar.query
+            };
+            self.remember_input(HistoryKind::Search, &query);
+            self.start_search(query, bar.direction);
         }
     }
     pub(super) fn picker_ui(&mut self, ctx: &egui::Context) {
+        if let Some(kind) = self
+            .picker
+            .as_ref()
+            .filter(|picker| picker.input_history.is_none())
+            .and_then(|picker| picker.kind.history_kind())
+        {
+            let history = self.input_history(kind);
+            self.picker.as_mut().unwrap().input_history = Some(history);
+        }
         let Some(picker) = &mut self.picker else {
             return;
         };
@@ -167,6 +191,20 @@ impl Pdvim {
             .and_then(|p| p.parent())
             .map(Path::to_path_buf);
         let outcome = picker.show(ctx, &self.config);
+        let remembered = if let Some(Outcome::Selected(target)) = &outcome {
+            kind.history_kind().map(|kind| {
+                let entry = match target {
+                    Target::Command(action) => action.title().to_owned(),
+                    _ => picker.query.clone(),
+                };
+                (kind, entry)
+            })
+        } else {
+            None
+        };
+        if let Some((kind, entry)) = remembered {
+            self.remember_input(kind, &entry);
+        }
         match outcome {
             Some(Outcome::Cancel) => self.picker = None,
             Some(Outcome::Parent) => {

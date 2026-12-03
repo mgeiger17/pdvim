@@ -6,6 +6,7 @@ mod diagnostics;
 mod editor;
 pub mod geometry;
 pub mod input;
+mod input_history;
 mod live;
 pub mod pdf;
 pub mod picker;

@@ -22,6 +22,10 @@ renderer. Document rendering must use the display's physical pixel density.
   `N` reverses it. Results wrap around the document.
 - Mouse text selection; `y` copies selected text to the system clipboard.
 - `:`: searchable commands with readable English names.
+- Keep the last ten distinct confirmed PDF searches, commands and file queries
+  in separate persistent histories. Up begins recall; Up/Down browse and restore
+  the draft. Keep result navigation on Ctrl+n/Ctrl+p and make history keys
+  configurable. Cancelled input and automatic live-reload searches are not saved.
 - `Edit Config`: open the active XDG/custom configuration in the system editor.
 - `o`: integrated file explorer. `O`: fuzzy recent files, most recent first
   when the query is empty.

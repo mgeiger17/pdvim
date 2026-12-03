@@ -19,6 +19,7 @@ pub struct Config {
     pub files: Files,
     pub keys: BTreeMap<String, Vec<String>>,
     pub picker_keys: BTreeMap<String, Vec<String>>,
+    pub history_keys: BTreeMap<String, Vec<String>>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -163,6 +164,20 @@ impl Config {
         }
         crate::input::Bindings::for_platform(&self.keys, cfg!(target_os = "macos"))?;
         crate::input::validate_picker(&self.picker_keys)?;
+        for (command, keys) in &self.history_keys {
+            if !["previous", "next"].contains(&command.as_str()) {
+                bail!("Unknown history command: {command}");
+            }
+            for reserved in ["accept", "cancel", "parent_directory"] {
+                if keys
+                    .iter()
+                    .any(|key| self.picker_keys[reserved].contains(key))
+                {
+                    bail!("History keys conflict with picker command: {reserved}");
+                }
+            }
+        }
+        crate::input::validate_picker(&self.history_keys)?;
         Ok(())
     }
 
@@ -279,6 +294,32 @@ mod tests {
         assert!(c.live_reload.enabled);
         assert!(c.files.skip_sensitive_dirs);
         assert_eq!(c.keys["copy_file_path"], ["<Space> p"]);
+        assert_eq!(c.history_keys["previous"], ["<Up>"]);
+        assert_eq!(c.history_keys["next"], ["<Down>"]);
+    }
+
+    #[test]
+    fn history_keys_can_be_remapped_and_disabled_but_not_shadow_accept_or_cancel() {
+        let mut config: Config = toml::from_str(DEFAULT_CONFIG).unwrap();
+        config
+            .history_keys
+            .insert("previous".into(), vec!["<C-u>".into()]);
+        config.history_keys.insert("next".into(), vec![]);
+        config.validate().unwrap();
+        for keys in [vec!["<Enter>"], vec!["<Esc>"], vec!["g g"]] {
+            config.history_keys.insert(
+                "previous".into(),
+                keys.into_iter().map(String::from).collect(),
+            );
+            assert!(config.validate().is_err());
+        }
+        config
+            .history_keys
+            .insert("previous".into(), vec!["<Down>".into()]);
+        config
+            .history_keys
+            .insert("next".into(), vec!["<Down>".into()]);
+        assert!(config.validate().is_err());
     }
 
     #[test]

@@ -1,5 +1,6 @@
 use super::*;
 use crate::test_support::TestDir;
+mod history;
 mod links;
 mod live;
 mod rendering;

@@ -1,4 +1,5 @@
 use crate::geometry::Position;
+use crate::input_history::{HistoryKind, LIMIT};
 use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, params};
 use std::{
@@ -40,6 +41,11 @@ impl Store {
                 key TEXT PRIMARY KEY, path TEXT NOT NULL, title TEXT NOT NULL,
                 page INTEGER NOT NULL, fraction REAL NOT NULL, horizontal REAL NOT NULL,
                 zoom REAL NOT NULL, rotation INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS input_history (
+                sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                kind TEXT NOT NULL, entry TEXT NOT NULL,
+                UNIQUE(kind, entry)
             );")?;
         // Serialize schema inspection and migration across independent windows.
         let transaction = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -64,6 +70,35 @@ impl Store {
             ON CONFLICT(path) DO UPDATE SET title=excluded.title, accessed=excluded.accessed, visits=MIN(documents.visits + 1, 1000000000)",
             params![path.to_string_lossy(), title, now],
         )?;
+        Ok(())
+    }
+    pub(crate) fn input_history(&self, kind: HistoryKind) -> Result<Vec<String>> {
+        let mut query = self.db.prepare(
+            "SELECT entry FROM input_history WHERE kind=?1 ORDER BY sequence DESC LIMIT ?2",
+        )?;
+        Ok(query
+            .query_map(params![kind.id(), LIMIT as i64], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+    pub(crate) fn remember_input(&mut self, kind: HistoryKind, entry: &str) -> Result<()> {
+        if entry.trim().is_empty() {
+            return Ok(());
+        }
+        let transaction = self
+            .db
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        transaction.execute(
+            "INSERT OR REPLACE INTO input_history (kind, entry) VALUES (?1, ?2)",
+            params![kind.id(), entry],
+        )?;
+        transaction.execute(
+            "DELETE FROM input_history WHERE kind=?1 AND sequence NOT IN (
+                SELECT sequence FROM input_history WHERE kind=?1
+                ORDER BY sequence DESC LIMIT ?2
+            )",
+            params![kind.id(), LIMIT as i64],
+        )?;
+        transaction.commit()?;
         Ok(())
     }
     pub fn save_position(&self, path: &Path, p: Position) -> Result<()> {
@@ -134,6 +169,56 @@ fn read_position(r: &rusqlite::Row<'_>, i: usize) -> rusqlite::Result<Position> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn input_history_is_bounded_deduplicated_and_shared_across_windows_and_restarts() {
+        let dir = crate::test_support::TestDir::new();
+        let mut first = Store::open(&dir.0).unwrap();
+        let mut second = Store::open(&dir.0).unwrap();
+        for index in 0..12 {
+            let store = if index % 2 == 0 {
+                &mut first
+            } else {
+                &mut second
+            };
+            store
+                .remember_input(HistoryKind::Search, &format!("query {index}"))
+                .unwrap();
+        }
+        second
+            .remember_input(HistoryKind::Search, "query 5")
+            .unwrap();
+        first
+            .remember_input(HistoryKind::Commands, "Fit Width")
+            .unwrap();
+        first.remember_input(HistoryKind::Files, "lecture").unwrap();
+        first.remember_input(HistoryKind::Search, " \t ").unwrap();
+        let entries = first.input_history(HistoryKind::Search).unwrap();
+        assert_eq!(entries.len(), LIMIT);
+        assert_eq!(entries[0], "query 5");
+        assert_eq!(entries[1], "query 11");
+        assert_eq!(entries[9], "query 2");
+        assert_eq!(
+            entries.iter().filter(|entry| *entry == "query 5").count(),
+            1
+        );
+        assert_eq!(entries, second.input_history(HistoryKind::Search).unwrap());
+        drop(first);
+        drop(second);
+        let reopened = Store::open(&dir.0).unwrap();
+        assert_eq!(
+            entries,
+            reopened.input_history(HistoryKind::Search).unwrap()
+        );
+        assert_eq!(
+            reopened.input_history(HistoryKind::Commands).unwrap(),
+            ["Fit Width"]
+        );
+        assert_eq!(
+            reopened.input_history(HistoryKind::Files).unwrap(),
+            ["lecture"]
+        );
+    }
+
     #[test]
     fn state_round_trip_and_global_bookmarks() {
         let s = Store::from_connection(Connection::open_in_memory().unwrap()).unwrap();
