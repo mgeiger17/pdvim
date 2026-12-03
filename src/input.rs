@@ -26,11 +26,12 @@ pub fn parse_sequence(s: &str) -> Result<Vec<String>> {
             "<Backspace>",
             "<Alt-Up>",
         ];
-        let ctrl = key
-            .strip_prefix("<C-")
-            .and_then(|s| s.strip_suffix('>'))
-            .is_some_and(|s| s.len() == 1 && s.as_bytes()[0].is_ascii_lowercase());
-        if key.chars().count() != 1 && !special.contains(&key.as_str()) && !ctrl {
+        let modified = ["<C-", "<Cmd-"].iter().any(|prefix| {
+            key.strip_prefix(prefix)
+                .and_then(|s| s.strip_suffix('>'))
+                .is_some_and(|s| s.len() == 1 && s.as_bytes()[0].is_ascii_lowercase())
+        });
+        if key.chars().count() != 1 && !special.contains(&key.as_str()) && !modified {
             bail!("Unsupported key notation: {key}");
         }
     }
@@ -67,6 +68,17 @@ impl Bindings {
     }
     pub fn prefix(&self, sequence: &[String]) -> bool {
         self.entries.iter().any(|(s, _)| s.starts_with(sequence))
+    }
+    pub fn for_platform(keys: &BTreeMap<String, Vec<String>>, mac: bool) -> Result<Self> {
+        let mut keys = keys.clone();
+        if !mac {
+            for sequences in keys.values_mut() {
+                for sequence in sequences {
+                    *sequence = sequence.replace("<Cmd-", "<C-");
+                }
+            }
+        }
+        Self::new(&keys)
     }
 }
 
@@ -139,6 +151,12 @@ pub fn token(event: &Event) -> Option<String> {
             modifiers,
             ..
         } => {
+            if modifiers.mac_cmd && !modifiers.ctrl && !modifiers.alt {
+                let name = key.name().to_lowercase();
+                if name.len() == 1 {
+                    return Some(format!("<Cmd-{name}>"));
+                }
+            }
             if modifiers.ctrl && !modifiers.alt && !modifiers.mac_cmd {
                 let name = key.name().to_lowercase();
                 if name.len() == 1 {
@@ -157,6 +175,7 @@ pub fn token(event: &Event) -> Option<String> {
                 Key::ArrowLeft => "Left",
                 Key::ArrowRight => "Right",
                 Key::Backspace => "Backspace",
+                Key::Space => "Space",
                 _ => return None,
             };
             Some(format!("<{name}>"))
@@ -196,8 +215,33 @@ mod tests {
     }
     #[test]
     fn accepts_layout_characters() {
-        for key in ["+", "-", "_", "|", "?", "R", "<C-o>", "<Space> <Tab>"] {
+        for key in [
+            "+",
+            "-",
+            "_",
+            "|",
+            "?",
+            "R",
+            "<C-o>",
+            "<Cmd-s>",
+            "<Space> <Tab>",
+        ] {
             assert!(parse_sequence(key).is_ok());
         }
+    }
+
+    #[test]
+    fn command_modifier_maps_to_control_on_linux_and_checks_conflicts() {
+        let mut keys = BTreeMap::from([("toggle_toolbar".into(), vec!["<Cmd-s>".into()])]);
+        for (mac, shortcut) in [(true, "<Cmd-s>"), (false, "<C-s>")] {
+            let bindings = Bindings::for_platform(&keys, mac).unwrap();
+            assert_eq!(
+                bindings.exact(&[shortcut.into()]),
+                Some(Action::ToggleToolbar)
+            );
+        }
+        keys.insert("copy_selection".into(), vec!["<C-s>".into()]);
+        assert!(Bindings::for_platform(&keys, false).is_err());
+        assert!(Bindings::for_platform(&keys, true).is_ok());
     }
 }

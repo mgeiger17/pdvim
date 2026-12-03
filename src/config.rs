@@ -23,6 +23,7 @@ pub struct Config {
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Appearance {
+    pub show_toolbar: bool,
     pub background: String,
     pub page_gap_color: String,
     pub page_gap: f32,
@@ -133,7 +134,7 @@ impl Config {
                 bail!("Unknown picker command: {key}");
             }
         }
-        crate::input::Bindings::new(&self.keys)?;
+        crate::input::Bindings::for_platform(&self.keys, cfg!(target_os = "macos"))?;
         crate::input::validate_picker(&self.picker_keys)?;
         Ok(())
     }
@@ -212,6 +213,7 @@ mod tests {
         );
         let c: Config = base.try_into().unwrap();
         c.validate().unwrap();
+        assert!(!c.appearance.show_toolbar);
         assert_eq!(c.appearance.page_gap, 17.0);
         assert!(c.keys["zoom_in"].is_empty());
         assert_eq!(c.keys["zoom_out"], ["-"]);

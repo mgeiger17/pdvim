@@ -127,7 +127,8 @@ impl Pdvim {
         style.spacing.item_spacing = vec2(8.0, 6.0);
         ctx.set_style(style);
         let worker = Worker::start(launch.pdfium.clone(), ctx.clone());
-        let bindings = Bindings::new(&config.keys).expect("validated key bindings");
+        let bindings = Bindings::for_platform(&config.keys, cfg!(target_os = "macos"))
+            .expect("validated key bindings");
         let mut app = Self {
             config,
             launch,
@@ -173,14 +174,8 @@ impl Pdvim {
         };
         if let Some(file) = app.launch.file.clone() {
             app.open(file, None, &ctx);
-        } else if app.launch.find {
-            app.picker = Some(Picker::files(&app.config.files, ctx.clone()));
         } else {
-            let dir = std::env::current_dir().unwrap_or_else(|_| config::home());
-            match Picker::explorer(&dir) {
-                Ok(p) => app.picker = Some(p),
-                Err(e) => app.notify(format!("{e}")),
-            }
+            app.picker = Some(Picker::files(&app.config.files, ctx.clone()));
         }
         app
     }
@@ -294,6 +289,9 @@ impl Pdvim {
                     self.sizes = metadata.sizes;
                     self.toc = metadata.toc;
                     self.loading = false;
+                    if self.picker.as_ref().is_some_and(|p| p.kind == Kind::Toc) {
+                        self.act(Action::TableOfContents, ctx);
+                    }
                     if let Some(previous) = self
                         .opening_from
                         .take()
@@ -575,6 +573,9 @@ impl Pdvim {
             Action::NextMatch => self.jump_match(false),
             Action::PreviousMatch => self.jump_match(true),
             Action::CopySelection => self.copy(ctx),
+            Action::ToggleToolbar => {
+                self.config.appearance.show_toolbar = !self.config.appearance.show_toolbar;
+            }
             Action::CommandPalette => {
                 let rows = Action::ALL
                     .iter()
@@ -675,6 +676,9 @@ impl Pdvim {
                     })
                     .collect();
                 self.picker = Some(Picker::new(Kind::Toc, "Table of Contents", rows));
+                if let Some(picker) = &mut self.picker {
+                    picker.scanning = self.loading;
+                }
             }
             Action::CloseWindow => {
                 self.save();
@@ -741,11 +745,41 @@ impl Pdvim {
             }
         }
         if self.picker.is_some() || self.search_bar.is_some() {
+            // A single-key toolbar toggle remains available inside input views.
+            for event in &events {
+                if matches!(event, Event::Key { repeat: true, .. }) {
+                    continue;
+                }
+                if let Some(token) = input::token(event)
+                    && self.bindings.exact(std::slice::from_ref(&token))
+                        == Some(Action::ToggleToolbar)
+                {
+                    self.act(Action::ToggleToolbar, ctx);
+                    ctx.input_mut(|i| {
+                        i.events
+                            .retain(|e| input::token(e).as_ref() != Some(&token))
+                    });
+                }
+            }
             return;
         }
         let mut physical = None;
         let mut repeating = false;
+        // Backends can send Space as a key event, a text event, or both.
+        let space_key = events.iter().any(|event| {
+            matches!(
+                event,
+                Event::Key {
+                    key: Key::Space,
+                    pressed: true,
+                    ..
+                }
+            )
+        });
         for event in &events {
+            if space_key && matches!(event, Event::Text(text) if text == " ") {
+                continue;
+            }
             if let Event::Key {
                 key,
                 pressed: true,

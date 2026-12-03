@@ -15,8 +15,8 @@ sh scripts/fetch-pdfium.sh
 cargo run --release -- /absolute/path/to/document.pdf
 ```
 
-Without a file argument, pdvim opens its integrated file explorer. `--find`
-starts with the home-directory PDF finder. `--help` lists all command-line
+Without a file argument, pdvim opens the home-directory PDF finder. `--find`
+is also accepted for this startup mode. `--help` lists all command-line
 options. Documents can also be dropped onto the window.
 
 On Debian/Ubuntu, install the native build dependencies first:
@@ -49,6 +49,7 @@ For a custom installation, set `PDVIM_PDFIUM` or pass `--pdfium /path/to/library
 | `n`, `N` | Next match in the search direction / opposite direction |
 | `y` | Copy mouse-selected text |
 | `:` | Fuzzy command palette |
+| `Cmd+s` (macOS), `Ctrl+s` (Linux) | Show/hide the toolbar |
 | `o` | File explorer |
 | `O` | Fuzzy recent files, ordered by last access when unfiltered |
 | `Ctrl+o` | Fuzzy PDF finder under `~` |
@@ -65,9 +66,16 @@ For a custom installation, set `PDVIM_PDFIUM` or pass `--pdfium /path/to/library
 
 Pickers share one component and use Up/Down, Ctrl+k/j or Ctrl+p/n to select,
 Enter to activate, and Escape to dismiss. Alt+Up navigates to the parent
-directory in the explorer. Clicking a row activates it too. The PDF canvas
+directory in the explorer; its arrow button does the same. Hidden entries are
+excluded from the explorer. Clicking a row activates it too. The PDF canvas
 supports scrolling, text selection, middle-button panning, and a context menu.
-Toolbar actions have tooltips and are also available through the command palette.
+The toolbar is hidden by default. Its actions remain available through the
+command palette and context menu. Showing the toolbar adds mouse buttons with
+tooltips without hiding the bottom status line.
+
+The table of contents uses the PDF's embedded outline. A printed contents page
+alone does not provide navigation entries. The picker reports when no embedded
+table of contents is available and refreshes if the PDF is still loading.
 
 Text search is literal, wraps around the document, and uses smart case: lowercase
 queries ignore case; a query containing uppercase is case-sensitive. `n` follows
@@ -83,11 +91,18 @@ defaults. Restart the app after editing it.
 
 ```toml
 [appearance]
+show_toolbar = false
 background = "#181818"
 page_gap = 10.0
 page_gap_color = "#b8b8b8"
 
+[navigation]
+step = 80.0
+scroll_speed = 950.0
+hold_delay_ms = 180
+
 [keys]
+toggle_toolbar = ["<Cmd-s>"]
 fit_width = ["_"]
 table_of_contents = ["<Space> t"]
 
@@ -102,6 +117,13 @@ conflicts and invalid settings produce a startup error, rather than silently
 choosing one action. Printable bindings use logical characters, including on
 non-US keyboard layouts. UI spacing is in logical pixels; page textures are
 rendered at the display's physical pixel density.
+
+`navigation.step` is the distance per `h/j/k/l` press in logical pixels;
+`scroll_speed` is the held-key speed in logical pixels per second. Existing
+configuration values override new defaults, including the previous 48-pixel
+step. `appearance.show_toolbar` controls startup visibility; toggling it only
+affects the current window, without rewriting the configuration. `<Cmd-s>`
+means Command on macOS and Control on Linux.
 
 Recent files, reading positions, zoom, view rotation, and global bookmarks live
 in `~/.local/share/pdvim/state.db`, respecting `XDG_DATA_HOME`. SQLite WAL allows

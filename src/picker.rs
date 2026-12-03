@@ -93,6 +93,9 @@ impl Picker {
                     return None;
                 }
                 let name = entry.file_name().to_string_lossy().to_string();
+                if name.starts_with('.') {
+                    return None;
+                }
                 Some((
                     !dir,
                     name.to_lowercase(),
@@ -290,10 +293,12 @@ impl Picker {
                 if self.filtered.is_empty() {
                     ui.allocate_ui(egui::vec2(width, available), |ui| {
                         ui.centered_and_justified(|ui| {
-                            ui.label(if self.scanning {
+                            ui.label(if self.scanning && self.kind == Kind::Toc {
+                                "Loading table of contents..."
+                            } else if self.scanning {
                                 "Scanning..."
                             } else if self.kind == Kind::Toc {
-                                "No table of contents"
+                                "No embedded table of contents"
                             } else {
                                 "No results"
                             });
@@ -529,5 +534,47 @@ mod tests {
             paths,
             vec![dir.0.join("paper.PDF"), dir.0.join("papers/nested.pdf")]
         );
+    }
+
+    #[test]
+    fn explorer_hides_dot_entries_and_keeps_parent_navigation() {
+        let dir = crate::test_support::TestDir::new();
+        for name in ["papers", ".private"] {
+            std::fs::create_dir(dir.0.join(name)).unwrap();
+        }
+        for name in ["visible.pdf", ".hidden.pdf", "notes.txt"] {
+            std::fs::write(dir.0.join(name), b"").unwrap();
+        }
+        let picker = Picker::explorer(&dir.0).unwrap();
+        assert_eq!(
+            picker
+                .rows
+                .iter()
+                .map(|r| r.label.as_str())
+                .collect::<Vec<_>>(),
+            ["papers/", "visible.pdf"]
+        );
+        let mut child = Picker::explorer(&dir.0.join("papers")).unwrap();
+        assert_eq!(
+            child.directory.as_deref().unwrap().parent(),
+            Some(dir.0.as_path())
+        );
+        let ctx = egui::Context::default();
+        let config: Config = toml::from_str(crate::config::DEFAULT_CONFIG).unwrap();
+        let mut outcome = None;
+        let _ = ctx.run(
+            egui::RawInput {
+                events: vec![egui::Event::Key {
+                    key: egui::Key::ArrowUp,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::ALT,
+                }],
+                ..Default::default()
+            },
+            |ctx| outcome = child.show(ctx, &config),
+        );
+        assert!(matches!(outcome, Some(Outcome::Parent)));
     }
 }

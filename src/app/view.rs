@@ -2,6 +2,9 @@ use super::*;
 
 impl Pdvim {
     pub(super) fn toolbar(&mut self, ctx: &egui::Context) {
+        if !self.config.appearance.show_toolbar {
+            return;
+        }
         let mut action = None;
         egui::TopBottomPanel::top("toolbar")
             .exact_height((self.config.appearance.font_size + 24.0).max(38.0))
@@ -430,6 +433,7 @@ impl Pdvim {
                             Action::SetBookmark,
                             Action::TableOfContents,
                             Action::OpenFile,
+                            Action::ToggleToolbar,
                         ] {
                             if ui.button(action.title()).clicked() {
                                 self.act(action, ctx);

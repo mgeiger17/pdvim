@@ -9,7 +9,8 @@ renderer. Document rendering must use the display's physical pixel density.
 
 - Continuous PDF pages; configurable matte-black canvas and 10-point light-gray
   inter-page gaps by default.
-- `h/j/k/l`: discrete movement on press, continuous movement on hold.
+- `h/j/k/l`: configurable discrete movement (80 logical pixels by default)
+  on press, continuous movement on hold with configurable speed.
 - `Ctrl+d/u`: next/previous PDF page at the same relative vertical position,
   including differently sized pages.
 - `gg`/`G`: document start/end. `z`: align the most visible page and fit height.
@@ -22,6 +23,7 @@ renderer. Document rendering must use the display's physical pixel density.
   when the query is empty.
 - `Ctrl+o`: background PDF discovery under the home directory with fuzzy
   filtering in the common picker. No terminal subprocess is required.
+- Start with the home PDF finder when no document is supplied.
 - `t`: a new independent window/process, immediately showing file search.
 - `Space Tab`: load the previous file into the current window, not focus an
   existing window. Restore the previous file's reading position.
@@ -33,6 +35,8 @@ renderer. Document rendering must use the display's physical pixel density.
   the source PDF.
 - A Vim-like bottom status line: current page/total pages and file title.
 - Mouse controls supplement, rather than replace, the keyboard model.
+- Hide the top toolbar by default; configure startup visibility in TOML and
+  toggle it with Command+s on macOS or Control+s on Linux.
 - All specified shortcuts and appearance settings are editable in TOML.
 - Persist reading position, zoom, view rotation, recent files and bookmarks.
 

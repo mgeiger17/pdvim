@@ -7,7 +7,8 @@
 - Off-white primary text, muted secondary text, one restrained teal accent.
 - Square surfaces, no nested cards, no hero or onboarding screen.
 - Small library-provided icons with tooltips for mouse actions.
-- A compact top action strip and fixed-height bottom status line.
+- An optional compact top action strip, hidden by default, and a fixed-height
+  bottom status line. Command+s (Control+s on Linux) toggles the action strip.
 - Controls collapse on narrow windows; commands remain accessible in the
   palette and context menu. Labels clip within their own region, with full
   text available through tooltips where appropriate.
@@ -29,6 +30,9 @@ The selected result has a flat accent-tinted background. Enter activates it;
 Escape dismisses the picker. Up/Down and Ctrl+k/j move selection. These bindings
 are configurable. Clicking a result also activates it. File explorers expose
 the parent directory through an action and Alt+Up.
+
+Starting without a document opens the home PDF finder. The explicit file
+explorer remains available through `o` and omits hidden entries.
 
 Outlines retain visible indentation. Bookmark results show the assigned
 character, file title, page and full path. The recent-file list preserves access

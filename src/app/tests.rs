@@ -87,7 +87,7 @@ fn document_keyboard_picker_search_bookmarks_and_history_workflow() {
     });
     assert!((app.zoom - 1100.0 / 600.0).abs() < 0.01);
     press(&mut app, &ctx, "j");
-    assert_eq!(app.scroll.y, 48.0);
+    assert_eq!(app.scroll.y, 80.0);
     press(&mut app, &ctx, "k");
     assert_eq!(app.scroll.y, 0.0);
     frame(
@@ -198,7 +198,7 @@ fn document_keyboard_picker_search_bookmarks_and_history_workflow() {
     assert_eq!(app.rotation, 1);
     press(&mut app, &ctx, "R");
     assert_eq!(app.rotation, 0);
-    press(&mut app, &ctx, " ");
+    special(&mut app, &ctx, Key::Space, egui::Modifiers::NONE);
     press(&mut app, &ctx, "t");
     assert_eq!(app.picker.as_ref().unwrap().rows.len(), 3);
     special(&mut app, &ctx, Key::ArrowDown, egui::Modifiers::NONE);
@@ -283,4 +283,97 @@ fn document_keyboard_picker_search_bookmarks_and_history_workflow() {
             .rotation,
         1
     );
+}
+
+#[test]
+fn startup_finder_toolbar_preferences_and_custom_navigation() {
+    let dir = TestDir::new();
+    let launch = Launch {
+        config: dir.0.join("config.toml"),
+        data: dir.0.clone(),
+        pdfium: None,
+        file: None,
+        find: false,
+        screenshot: None,
+    };
+    std::fs::write(&launch.config, format!(
+        "[appearance]\nshow_toolbar = true\n[navigation]\nstep = 120.0\n[files]\nsearch_root = {:?}\n", dir.0
+    )).unwrap();
+    let config = Config::load(&launch.config).unwrap();
+    let store = Store::open(&dir.0).unwrap();
+    let ctx = egui::Context::default();
+    let mut app = Pdvim::create(ctx.clone(), config, store, launch);
+    assert!(app.picker.as_ref().is_some_and(|p| p.kind == Kind::Files));
+    frame(&mut app, &ctx, vec![], vec2(1100.0, 850.0));
+    let visible_top = app.viewport.top();
+    let modifiers = if cfg!(target_os = "macos") {
+        egui::Modifiers {
+            mac_cmd: true,
+            command: true,
+            ..Default::default()
+        }
+    } else {
+        egui::Modifiers::CTRL
+    };
+    special(&mut app, &ctx, Key::S, modifiers);
+    assert!(!app.config.appearance.show_toolbar);
+    assert!(app.viewport.top() < visible_top);
+    assert!(app.picker.as_ref().unwrap().query.is_empty());
+    special(&mut app, &ctx, Key::Escape, egui::Modifiers::NONE);
+    special(&mut app, &ctx, Key::S, modifiers);
+    assert!(app.config.appearance.show_toolbar);
+    app.sizes = vec![PageSize {
+        width: 1600.0,
+        height: 1600.0,
+    }];
+    for (key, position) in [
+        ("j", vec2(0.0, 120.0)),
+        ("l", vec2(120.0, 120.0)),
+        ("k", vec2(120.0, 0.0)),
+        ("h", Vec2::ZERO),
+    ] {
+        press(&mut app, &ctx, key);
+        assert_eq!(app.scroll, position);
+    }
+    // Space's Key and Text events must not feed the sequence twice.
+    frame(
+        &mut app,
+        &ctx,
+        vec![
+            key_event(Key::Space, true, egui::Modifiers::NONE),
+            Event::Text(" ".into()),
+        ],
+        vec2(1100.0, 850.0),
+    );
+    assert_eq!(app.sequence.pending, ["<Space>"]);
+    press(&mut app, &ctx, "t");
+    assert!(app.picker.as_ref().is_some_and(|p| p.kind == Kind::Toc));
+}
+
+#[test]
+#[ignore = "requires PDFium; run sh scripts/fetch-pdfium.sh first"]
+fn toc_opened_while_loading_refreshes_and_fuzzy_selection_jumps() {
+    let dir = TestDir::new();
+    let launch = Launch {
+        config: dir.0.join("config.toml"),
+        data: dir.0.clone(),
+        pdfium: None,
+        file: Some(dir.pdf("outline.pdf")),
+        find: false,
+        screenshot: None,
+    };
+    let config = Config::load(&launch.config).unwrap();
+    let store = Store::open(&dir.0).unwrap();
+    let ctx = egui::Context::default();
+    let mut app = Pdvim::create(ctx.clone(), config, store, launch);
+    app.act(Action::TableOfContents, &ctx);
+    assert!(app.picker.as_ref().unwrap().scanning);
+    wait(&mut app, &ctx, |a| !a.loading);
+    assert_eq!(app.picker.as_ref().unwrap().rows.len(), 3);
+    assert!(!app.picker.as_ref().unwrap().scanning);
+    press(&mut app, &ctx, "nested");
+    special(&mut app, &ctx, Key::Enter, egui::Modifiers::NONE);
+    assert!(app.picker.is_none());
+    assert_eq!(app.position().page, 1);
+    assert!((app.position().fraction - 0.3).abs() < 0.001);
 }
