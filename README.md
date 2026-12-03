@@ -99,7 +99,7 @@ defaults. Restart the app after editing it.
 [appearance]
 show_toolbar = false
 background = "#181818"
-page_gap = 10.0
+page_gap = 2.0
 page_gap_color = "#b8b8b8"
 
 [navigation]
@@ -122,6 +122,7 @@ table_of_contents = ["<Space> t"]
 [files]
 search_root = "~"
 include_hidden = false
+skip_sensitive_dirs = true
 ```
 
 All specified shortcuts are named actions in `[keys]`; picker/search input
@@ -145,9 +146,24 @@ position, zoom and rotation. Setting an existing character replaces that mark.
 Position saves do not change recent-file order; opening a file does.
 
 The PDF finder scans in the background and can be cancelled by closing the
-picker. Hidden entries are excluded by default; excluded directory names are
-configurable. Symbolic links are not followed, and unreadable entries are
-counted instead of aborting the scan. PDFs are never modified.
+picker. Hidden entries are excluded by default. `files.skip_sensitive_dirs`
+defaults to `true`, including when an older configuration is loaded. It skips
+`~/Music`, `~/Movies`, `~/Pictures`, `~/Videos` and `~/Photos`. On macOS it also
+skips `~/Library`, `~/Desktop`, `~/Documents` and `~/Downloads` to avoid probing
+the usual privacy-protected folders, even if access was previously granted.
+This includes cloud-storage folders inside `~/Library`.
+
+These paths are excluded before opening them, including when `search_root`
+points inside one. Project directories with names such as `Library` are not
+excluded solely by their name. Additional directory names or paths relative to
+the search root can be excluded through `files.exclude_dirs`. Symbolic links
+(including a symlink used as the search root) are not followed. Permission
+errors skip the entry and do not stop the scan or request elevated privileges.
+macOS has no universal, side-effect-free permission probe: custom protected
+locations may still require an explicit exclusion. Opening a PDF or directory
+manually is separate from the automatic finder and uses normal OS permissions.
+Set `skip_sensitive_dirs = false` only to explicitly allow scanning those
+locations. PDFs are never modified.
 
 ## Live PDF Reloading
 
@@ -185,7 +201,7 @@ sh scripts/package.sh
 
 This builds `dist/pdvim.app` on macOS or `dist/pdvim/` on Linux, including the
 matching PDFium library and third-party license notices. The macOS app is a
-local unsigned development build, not a notarized distribution. Linux users
+local ad-hoc-signed development build, not a notarized distribution. Linux users
 should keep `libpdfium.so` next to the executable. No system files are installed.
 `pdvim --version` reports the application version. PDFium is the rendering
 dependency, not the application name.

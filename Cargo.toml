@@ -1,6 +1,6 @@
 [package]
 name = "pdvim"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 rust-version = "1.88"
 description = "A keyboard-first, high-resolution PDF reader for macOS and Linux"
@@ -15,7 +15,6 @@ serde = { version = "1", features = ["derive"] }
 toml = "0.8"
 rusqlite = { version = "0.32", features = ["bundled"] }
 fuzzy-matcher = "0.3.7"
-walkdir = "2"
 image = { version = "0.25", default-features = false, features = ["png"] }
 url = "2"
 webbrowser = "1.2.8"
