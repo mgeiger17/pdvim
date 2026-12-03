@@ -2,11 +2,14 @@ use crate::{
     commands::Action,
     config::{Config, Files, expand_home},
     input,
-    state::Bookmark,
+    state::{Bookmark, Recent},
 };
 use eframe::egui::{self, Color32, RichText};
 use fuzzy_matcher::{FuzzyMatcher, skim::SkimMatcherV2};
-use std::path::{Path, PathBuf};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
 mod scan;
 use scan::Scan;
 
@@ -56,7 +59,9 @@ pub struct Picker {
     dirty: bool,
     focus: bool,
     scroll_to_selection: bool,
+    selection_moved: bool,
     scan: Option<Scan>,
+    history: HashMap<PathBuf, i64>,
 }
 
 impl Picker {
@@ -74,7 +79,9 @@ impl Picker {
             dirty: true,
             focus: true,
             scroll_to_selection: false,
+            selection_moved: false,
             scan: None,
+            history: HashMap::new(),
         }
     }
     pub fn explorer(path: &Path) -> anyhow::Result<Self> {
@@ -114,8 +121,9 @@ impl Picker {
         picker.directory = Some(path.into());
         Ok(picker)
     }
-    pub fn files(config: &Files, ctx: egui::Context) -> Self {
+    pub fn files(config: &Files, recent: &[Recent], ctx: egui::Context) -> Self {
         let mut picker = Self::new(Kind::Files, "Find PDF", vec![]);
+        picker.history = history_scores(recent);
         picker.directory = Some(expand_home(&config.search_root));
         picker.scanning = true;
         picker.scan = Some(Scan::start(config.clone(), ctx));
@@ -145,7 +153,22 @@ impl Picker {
         if !self.dirty {
             return;
         }
-        self.filtered = ranked(&self.rows, &self.query);
+        let selected_row = self.filtered.get(self.selected).copied();
+        self.filtered = ranked_with_history(
+            &self.rows,
+            &self.query,
+            &self.history,
+            self.kind == Kind::Files,
+        );
+        if self.selection_moved
+            && let Some(row) = selected_row
+        {
+            self.selected = self
+                .filtered
+                .iter()
+                .position(|&index| index == row)
+                .unwrap_or(0);
+        }
         self.selected = self.selected.min(self.filtered.len().saturating_sub(1));
         self.dirty = false;
     }
@@ -172,11 +195,13 @@ impl Picker {
                         }
                     }
                     Some("next") => {
+                        self.selection_moved = true;
                         self.selected =
                             (self.selected + 1).min(self.filtered.len().saturating_sub(1));
                         self.scroll_to_selection = true;
                     }
                     Some("previous") => {
+                        self.selection_moved = true;
                         self.selected = self.selected.saturating_sub(1);
                         self.scroll_to_selection = true;
                     }
@@ -246,6 +271,8 @@ impl Picker {
                     if response.changed() {
                         self.dirty = true;
                         self.selected = 0;
+                        self.selection_moved = false;
+                        self.filtered.clear();
                         self.update();
                         self.scroll_to_selection = true;
                     }
@@ -370,7 +397,29 @@ impl Picker {
 }
 
 pub fn ranked(rows: &[Row], query: &str) -> Vec<usize> {
-    if query.is_empty() {
+    ranked_with_history(rows, query, &HashMap::new(), false)
+}
+
+fn history_scores(recent: &[Recent]) -> HashMap<PathBuf, i64> {
+    recent
+        .iter()
+        .enumerate()
+        .map(|(rank, entry)| {
+            // Bounded bonuses favor familiar files without overpowering query relevance.
+            let recency = 24 / (rank as i64 + 1);
+            let frequency = (entry.visits.saturating_add(1).ilog2() as i64 * 8).min(32);
+            (entry.path.clone(), recency + frequency)
+        })
+        .collect()
+}
+
+fn ranked_with_history(
+    rows: &[Row],
+    query: &str,
+    history: &HashMap<PathBuf, i64>,
+    alphabetical: bool,
+) -> Vec<usize> {
+    if query.is_empty() && !alphabetical {
         return (0..rows.len()).collect();
     }
     let matcher = SkimMatcherV2::default().smart_case();
@@ -378,12 +427,27 @@ pub fn ranked(rows: &[Row], query: &str) -> Vec<usize> {
         .iter()
         .enumerate()
         .filter_map(|(i, row)| {
-            matcher
-                .fuzzy_match(&format!("{} {}", row.label, row.detail), query)
-                .map(|score| (i, score))
+            let score = if query.is_empty() {
+                Some(0)
+            } else {
+                matcher.fuzzy_match(&format!("{} {}", row.label, row.detail), query)
+            };
+            let bonus = match &row.target {
+                Target::File(path) => history.get(path).copied().unwrap_or(0),
+                _ => 0,
+            };
+            score.map(|score| (i, score + bonus))
         })
         .collect::<Vec<_>>();
-    matches.sort_by(|(ia, a), (ib, b)| b.cmp(a).then(ia.cmp(ib)));
+    matches.sort_by(|(ia, a), (ib, b)| {
+        b.cmp(a).then_with(|| {
+            if alphabetical {
+                (&rows[*ia].label, &rows[*ia].detail).cmp(&(&rows[*ib].label, &rows[*ib].detail))
+            } else {
+                ia.cmp(ib)
+            }
+        })
+    });
     matches.into_iter().map(|(i, _)| i).collect()
 }
 
@@ -395,6 +459,79 @@ pub fn is_pdf(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn finder_boosts_recent_and_frequent_files_but_never_includes_nonmatches() {
+        let rows = ["algebra.pdf", "algorithms.pdf", "analysis.pdf", "other.pdf"].map(|name| Row {
+            label: name.into(),
+            detail: String::new(),
+            target: Target::File(name.into()),
+        });
+        let history = history_scores(&[
+            Recent {
+                path: "analysis.pdf".into(),
+                title: "Analysis".into(),
+                visits: 1,
+            },
+            Recent {
+                path: "algorithms.pdf".into(),
+                title: "Algorithms".into(),
+                visits: 32,
+            },
+        ]);
+        assert_eq!(ranked_with_history(&rows, "", &history, true), [1, 2, 0, 3]);
+        assert_eq!(ranked_with_history(&rows, "a", &history, true)[0], 1);
+        assert_eq!(ranked_with_history(&rows, "agrth", &history, true), [1]);
+        assert_eq!(ranked_with_history(&rows, "algebra", &history, true), [0]);
+        assert_eq!(ranked_with_history(&rows, "other", &history, true), [3]);
+        assert!(ranked_with_history(&rows, "zzzzz", &history, true).is_empty());
+    }
+
+    #[test]
+    fn streaming_results_keep_the_manually_selected_file() {
+        let row = |name: &str| Row {
+            label: name.into(),
+            detail: String::new(),
+            target: Target::File(name.into()),
+        };
+        let mut picker = Picker::new(Kind::Files, "Find PDF", vec![row("b.pdf"), row("c.pdf")]);
+        picker.update();
+        picker.selected = 1;
+        picker.selection_moved = true;
+        picker.rows.push(row("a.pdf"));
+        picker.dirty = true;
+        picker.update();
+        assert_eq!(picker.rows[picker.filtered[picker.selected]].label, "c.pdf");
+    }
+
+    #[test]
+    fn background_finder_applies_history_only_to_discovered_paths() {
+        let dir = crate::test_support::TestDir::new();
+        for name in ["alpha.pdf", "frequent.pdf"] {
+            std::fs::write(dir.0.join(name), b"fixture").unwrap();
+        }
+        let mut config: Config = toml::from_str(crate::config::DEFAULT_CONFIG).unwrap();
+        config.files.search_root = dir.0.display().to_string();
+        config.files.include_paths.clear();
+        let history = ["missing.pdf", "frequent.pdf"].map(|name| Recent {
+            path: dir.0.join(name),
+            title: name.into(),
+            visits: 10,
+        });
+        let mut picker = Picker::files(&config.files, &history, egui::Context::default());
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while picker.scanning {
+            picker.update();
+            assert!(std::time::Instant::now() < until);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert_eq!(picker.rows.len(), 2);
+        assert_eq!(picker.rows[picker.filtered[0]].label, "frequent.pdf");
+        picker.query = "aa".into();
+        picker.dirty = true;
+        picker.update();
+        assert_eq!(picker.filtered.len(), 1);
+        assert_eq!(picker.rows[picker.filtered[0]].label, "alpha.pdf");
+    }
     #[test]
     fn fuzzy_results_keep_recency_when_empty() {
         let rows = vec![
@@ -430,6 +567,8 @@ mod tests {
         }
         let config = Files {
             search_root: dir.0.display().to_string(),
+            include_paths: vec![],
+            exclude_paths: vec![],
             include_hidden: false,
             skip_sensitive_dirs: true,
             exclude_dirs: vec!["node_modules".into()],

@@ -1,6 +1,7 @@
 use super::{Files, is_pdf};
-use crate::config::{expand_home, home};
+use crate::config::home;
 use std::{
+    collections::HashSet,
     fs,
     path::{Component, Path, PathBuf},
     sync::{
@@ -25,6 +26,8 @@ pub(super) struct Scan {
 
 struct Policy {
     root: PathBuf,
+    included: Vec<PathBuf>,
+    excluded: Vec<PathBuf>,
     config: Files,
     excluded_home_dirs: Vec<PathBuf>,
     macos: bool,
@@ -36,8 +39,34 @@ impl Policy {
         if macos {
             names.extend(["Library", "Desktop", "Documents", "Downloads"]);
         }
+        let root = absolute(&resolve(&config.search_root, home, home));
+        let included = config
+            .include_paths
+            .iter()
+            .flat_map(|path| {
+                let path = resolve(path, home, &root);
+                // Literal includes need no filesystem probe; glob expansion only opens
+                // the explicitly named parent (e.g. Library/CloudStorage, not Library).
+                if !path.to_string_lossy().contains(['*', '?', '[']) {
+                    return vec![absolute(&path)];
+                }
+                glob::glob(&path.to_string_lossy())
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Result::ok)
+                    .map(|p| absolute(&p))
+                    .collect()
+            })
+            .collect();
+        let excluded = config
+            .exclude_paths
+            .iter()
+            .map(|p| absolute(&resolve(p, home, &root)))
+            .collect();
         Self {
-            root: absolute(&expand_home(&config.search_root)),
+            root,
+            included,
+            excluded,
             excluded_home_dirs: if config.skip_sensitive_dirs {
                 names
                     .into_iter()
@@ -52,7 +81,14 @@ impl Policy {
     }
 
     fn skip_directory(&self, path: &Path) -> bool {
+        if self.is_included(path) {
+            return false;
+        }
         self.sensitive_path(path)
+            || self
+                .excluded
+                .iter()
+                .any(|excluded| self.starts_with(path, excluded))
             || self.config.exclude_dirs.iter().any(|excluded| {
                 !excluded.is_empty()
                     && (path
@@ -65,20 +101,40 @@ impl Policy {
     }
 
     fn sensitive_path(&self, path: &Path) -> bool {
-        self.excluded_home_dirs.iter().any(|excluded| {
-            if !self.macos {
-                return path.starts_with(excluded);
-            }
-            let mut components = path.components();
-            excluded.components().all(|part| {
-                components.next().is_some_and(|actual| {
-                    actual
-                        .as_os_str()
-                        .as_encoded_bytes()
-                        .eq_ignore_ascii_case(part.as_os_str().as_encoded_bytes())
-                })
+        self.excluded_home_dirs
+            .iter()
+            .any(|excluded| self.starts_with(path, excluded))
+    }
+
+    fn is_included(&self, path: &Path) -> bool {
+        self.included
+            .iter()
+            .any(|included| self.starts_with(path, included))
+    }
+
+    fn starts_with(&self, path: &Path, prefix: &Path) -> bool {
+        if !self.macos {
+            return path.starts_with(prefix);
+        }
+        let mut components = path.components();
+        prefix.components().all(|part| {
+            components.next().is_some_and(|actual| {
+                actual
+                    .as_os_str()
+                    .as_encoded_bytes()
+                    .eq_ignore_ascii_case(part.as_os_str().as_encoded_bytes())
             })
         })
+    }
+}
+
+fn resolve(path: &str, home: &Path, root: &Path) -> PathBuf {
+    if path == "~" {
+        home.to_path_buf()
+    } else if let Some(tail) = path.strip_prefix("~/") {
+        home.join(tail)
+    } else {
+        root.join(path)
     }
 }
 
@@ -107,30 +163,50 @@ fn absolute(path: &Path) -> PathBuf {
 
 impl Scan {
     pub fn start(config: Files, ctx: eframe::egui::Context) -> Self {
-        Self::with_policy(Policy::new(config, &home(), cfg!(target_os = "macos")), ctx)
+        // Resolve globs on the scan thread, never on the UI thread.
+        Self::spawn(
+            move || Policy::new(config, &home(), cfg!(target_os = "macos")),
+            ctx,
+        )
     }
 
+    #[cfg(test)]
     fn with_policy(policy: Policy, ctx: eframe::egui::Context) -> Self {
+        Self::spawn(move || policy, ctx)
+    }
+
+    fn spawn(policy: impl FnOnce() -> Policy + Send + 'static, ctx: eframe::egui::Context) -> Self {
         let (sender, receiver) = mpsc::sync_channel(8);
         let cancel = Arc::new(AtomicBool::new(false));
         let stop = cancel.clone();
         thread::spawn(move || {
+            let policy = policy();
             let mut paths = Vec::new();
             let mut skipped = 0;
             let mut last_batch = Instant::now();
             let mut directories = vec![policy.root.clone()];
+            directories.extend(policy.included.iter().cloned());
+            let mut visited = HashSet::new();
+            let mut found = HashSet::new();
             while let Some(directory) = directories.pop() {
                 if stop.load(Ordering::Relaxed) {
                     return;
                 }
                 // Check exclusions BEFORE metadata/read_dir: opening a directory
                 // first can already trigger a macOS privacy permission dialog.
-                if policy.skip_directory(&directory) {
+                if !visited.insert(directory.clone()) || policy.skip_directory(&directory) {
                     continue;
                 }
                 match fs::symlink_metadata(&directory) {
                     Ok(metadata) if metadata.is_dir() => {}
+                    Ok(metadata) if metadata.is_file() && is_pdf(&directory) => {
+                        if found.insert(directory.clone()) {
+                            paths.push(directory);
+                        }
+                        continue;
+                    }
                     Ok(_) => continue,
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
                     Err(_) => {
                         skipped += 1;
                         continue;
@@ -154,22 +230,23 @@ impl Scan {
                             continue;
                         }
                     };
-                    if !policy.config.include_hidden
+                    let path = entry.path();
+                    if !policy.is_included(&path)
+                        && !policy.config.include_hidden
                         && entry.file_name().to_string_lossy().starts_with('.')
                     {
                         continue;
                     }
-                    let path = entry.path();
-                    if policy.sensitive_path(&path) {
+                    if policy.skip_directory(&path) {
                         continue;
                     }
                     match entry.file_type() {
-                        Ok(kind) if kind.is_dir() => {
-                            if !policy.skip_directory(&path) {
-                                directories.push(path);
-                            }
+                        Ok(kind) if kind.is_dir() => directories.push(path),
+                        Ok(kind)
+                            if kind.is_file() && is_pdf(&path) && found.insert(path.clone()) =>
+                        {
+                            paths.push(path)
                         }
-                        Ok(kind) if kind.is_file() && is_pdf(&path) => paths.push(path),
                         Err(_) => skipped += 1,
                         _ => {}
                     }
@@ -219,6 +296,7 @@ mod tests {
     fn config(root: &Path) -> Files {
         let mut config = toml::from_str::<Config>(DEFAULT_CONFIG).unwrap().files;
         config.search_root = root.display().to_string();
+        config.include_paths.clear();
         config
     }
 
@@ -240,6 +318,53 @@ mod tests {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, b"fixture").unwrap();
         path
+    }
+
+    #[test]
+    fn default_includes_find_downloads_and_onedrive_without_opening_other_library_folders() {
+        let dir = TestDir::new();
+        let downloads = pdf(&dir.0, "Downloads/paper.pdf");
+        let cloud = pdf(&dir.0, "Library/CloudStorage/OneDrive-Work/report.pdf");
+        let legacy = pdf(&dir.0, "OneDrive Personal/notes.pdf");
+        pdf(&dir.0, "Library/CloudStorage/OtherCloud/private.pdf");
+        pdf(&dir.0, "Library/private.pdf");
+        pdf(&dir.0, "Music/private.pdf");
+        let defaults: Config = toml::from_str(DEFAULT_CONFIG).unwrap();
+        let (paths, skipped) = collect(Policy::new(defaults.files, &dir.0, true));
+        let mut expected = vec![downloads, cloud, legacy];
+        expected.sort();
+        assert_eq!(paths, expected);
+        assert_eq!(skipped, 0);
+    }
+
+    #[test]
+    fn includes_override_parent_and_child_exclusions_and_hidden_rules_without_duplicates() {
+        let dir = TestDir::new();
+        let kept = pdf(&dir.0, "blocked/keep/.hidden/target/paper.pdf");
+        let single = pdf(&dir.0, "blocked/single.pdf");
+        pdf(&dir.0, "blocked/private.pdf");
+        let mut config = config(&dir.0);
+        config.exclude_paths = vec!["blocked".into(), "blocked/keep/.hidden".into()];
+        config.include_paths = vec![
+            "blocked/keep".into(),
+            "blocked/keep/.hidden".into(),
+            "blocked/single.pdf".into(),
+        ];
+        let (paths, skipped) = collect(Policy::new(config, &dir.0, false));
+        assert_eq!(paths, vec![kept, single]);
+        assert_eq!(skipped, 0);
+    }
+
+    #[test]
+    fn absolute_includes_outside_search_root_override_sensitive_paths() {
+        let dir = TestDir::new();
+        let wanted = pdf(&dir.0, "Music/scores/paper.pdf");
+        pdf(&dir.0, "Music/private.pdf");
+        let mut config = config(&dir.0.join("projects"));
+        config.include_paths = vec![dir.0.join("Music/scores").display().to_string()];
+        config.exclude_paths = vec![dir.0.join("Music").display().to_string()];
+        let (paths, _) = collect(Policy::new(config, &dir.0, true));
+        assert_eq!(paths, vec![wanted]);
     }
 
     #[test]

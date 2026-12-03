@@ -15,6 +15,8 @@ renderer. Document rendering must use the display's physical pixel density.
   including differently sized pages.
 - `gg`/`G`: document start/end. `z`: align the most visible page and fit height.
 - `+`/`-`: zoom. `_`: fit width. `|`: fit height.
+- Re-render at the current physical display size after zoom changes; discard
+  obsolete queued render work. Provide configurable display-optimized text.
 - `/`/`?`: forward/backward text search; `n` repeats the search direction and
   `N` reverses it. Results wrap around the document.
 - Mouse text selection; `y` copies selected text to the system clipboard.
@@ -22,11 +24,15 @@ renderer. Document rendering must use the display's physical pixel density.
 - `o`: integrated file explorer. `O`: fuzzy recent files, most recent first
   when the query is empty.
 - `Ctrl+o`: background PDF discovery under the home directory with fuzzy
-  filtering in the common picker. No terminal subprocess is required.
+  filtering in the common picker. Boost frequently/recently opened files without
+  including nonmatches. No terminal subprocess is required.
 - Start with the home PDF finder when no document is supplied.
 - Exclude home media folders and known macOS privacy-protected folders before
   accessing them during automatic discovery. Skip unreadable directories without
   privilege escalation. Keep these exclusions configurable.
+- Include Downloads and OneDrive by default. Configure additional include and
+  exclude paths; explicit includes override exclusions, including excluded
+  parents. Respect XDG configuration paths on both macOS and Linux.
 - `t`: a new independent window/process, immediately showing file search.
 - `Space Tab`: load the previous file into the current window, not focus an
   existing window. Restore the previous file's reading position.

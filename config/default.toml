@@ -20,6 +20,8 @@ zoom_factor = 1.15
 [rendering]
 cache_mb = 256
 max_page_pixels = 32000000
+# PDFium's display-optimized text rasterization, especially useful at small sizes.
+lcd_text = true
 
 [live_reload]
 enabled = true
@@ -28,6 +30,11 @@ debounce_ms = 300
 
 [files]
 search_root = "~"
+# Extra roots; includes override all exclusions, including hidden/sensitive paths.
+# Glob patterns are supported for includes. Relative paths use search_root.
+include_paths = ["~/Downloads", "~/Library/CloudStorage/OneDrive*", "~/OneDrive*"]
+# Literal paths, relative to search_root or absolute; each excludes its subtree.
+exclude_paths = []
 include_hidden = false
 # Skip home media folders and known macOS privacy-protected folders before access.
 skip_sensitive_dirs = true

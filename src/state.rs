@@ -13,6 +13,7 @@ pub struct Store {
 pub struct Recent {
     pub path: PathBuf,
     pub title: String,
+    pub visits: u64,
 }
 #[derive(Clone, Debug)]
 pub struct Bookmark {
@@ -27,7 +28,7 @@ impl Store {
         std::fs::create_dir_all(dir)?;
         Self::from_connection(Connection::open(dir.join("state.db"))?)
     }
-    fn from_connection(db: Connection) -> Result<Self> {
+    fn from_connection(mut db: Connection) -> Result<Self> {
         db.busy_timeout(Duration::from_secs(3))?;
         db.execute_batch("PRAGMA journal_mode=WAL;
             CREATE TABLE IF NOT EXISTS documents (
@@ -40,13 +41,27 @@ impl Store {
                 page INTEGER NOT NULL, fraction REAL NOT NULL, horizontal REAL NOT NULL,
                 zoom REAL NOT NULL, rotation INTEGER NOT NULL
             );")?;
+        // Serialize schema inspection and migration across independent windows.
+        let transaction = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let has_visits = transaction
+            .prepare("PRAGMA table_info(documents)")?
+            .query_map([], |row| row.get::<_, String>(1))?
+            .collect::<rusqlite::Result<Vec<_>>>()?
+            .iter()
+            .any(|column| column == "visits");
+        if !has_visits {
+            transaction.execute_batch(
+                "ALTER TABLE documents ADD COLUMN visits INTEGER NOT NULL DEFAULT 1;",
+            )?;
+        }
+        transaction.commit()?;
         Ok(Self { db })
     }
     pub fn visit(&self, path: &Path, title: &str) -> Result<()> {
         let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_micros() as i64;
         self.db.execute(
             "INSERT INTO documents (path,title,accessed) VALUES (?1,?2,?3)
-            ON CONFLICT(path) DO UPDATE SET title=excluded.title, accessed=excluded.accessed",
+            ON CONFLICT(path) DO UPDATE SET title=excluded.title, accessed=excluded.accessed, visits=MIN(documents.visits + 1, 1000000000)",
             params![path.to_string_lossy(), title, now],
         )?;
         Ok(())
@@ -69,11 +84,12 @@ impl Store {
     pub fn recent(&self) -> Result<Vec<Recent>> {
         let mut q = self
             .db
-            .prepare("SELECT path,title FROM documents ORDER BY accessed DESC")?;
+            .prepare("SELECT path,title,visits FROM documents ORDER BY accessed DESC, path")?;
         Ok(q.query_map([], |r| {
             Ok(Recent {
                 path: PathBuf::from(r.get::<_, String>(0)?),
                 title: r.get(1)?,
+                visits: r.get::<_, i64>(2)?.max(1) as u64,
             })
         })?
         .collect::<rusqlite::Result<_>>()?)
@@ -132,6 +148,7 @@ mod tests {
         s.save_position(p, position).unwrap();
         s.visit(p, "A").unwrap();
         assert_eq!(s.position(p).unwrap(), Some(position));
+        assert_eq!(s.recent().unwrap()[0].visits, 2);
         let mut b = Bookmark {
             key: 'a',
             path: p.into(),
@@ -146,6 +163,30 @@ mod tests {
         assert_eq!(bookmarks[0].path, b.path);
         assert!(s.delete_bookmark('a').unwrap());
         assert!(!s.delete_bookmark('a').unwrap());
+    }
+
+    #[test]
+    fn legacy_history_migration_preserves_positions_and_counts_only_opens() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE documents (
+            path TEXT PRIMARY KEY, title TEXT NOT NULL, accessed INTEGER NOT NULL,
+            page INTEGER NOT NULL DEFAULT 0, fraction REAL NOT NULL DEFAULT 0,
+            horizontal REAL NOT NULL DEFAULT 0, zoom REAL NOT NULL DEFAULT 1,
+            rotation INTEGER NOT NULL DEFAULT 0);
+            INSERT INTO documents (path,title,accessed,page) VALUES ('/tmp/old.pdf','Old',1,4);",
+        )
+        .unwrap();
+        let store = Store::from_connection(db).unwrap();
+        let path = Path::new("/tmp/old.pdf");
+        assert_eq!(store.recent().unwrap()[0].visits, 1);
+        assert_eq!(store.position(path).unwrap().unwrap().page, 4);
+        store.save_position(path, Position::default()).unwrap();
+        assert_eq!(store.recent().unwrap()[0].visits, 1);
+        store.visit(path, "New title").unwrap();
+        let store = Store::from_connection(store.db).unwrap();
+        assert_eq!(store.recent().unwrap()[0].visits, 2);
+        assert_eq!(store.recent().unwrap()[0].title, "New title");
     }
 
     #[test]

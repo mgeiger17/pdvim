@@ -131,7 +131,11 @@ impl Pdvim {
         style.override_font_id = Some(egui::FontId::monospace(config.appearance.font_size));
         style.spacing.item_spacing = vec2(8.0, 6.0);
         ctx.set_style(style);
-        let worker = Worker::start(launch.pdfium.clone(), ctx.clone());
+        let worker = Worker::start(
+            launch.pdfium.clone(),
+            ctx.clone(),
+            config.rendering.lcd_text,
+        );
         let bindings = Bindings::for_platform(&config.keys, cfg!(target_os = "macos"))
             .expect("validated key bindings");
         let mut app = Self {
@@ -184,7 +188,7 @@ impl Pdvim {
         if let Some(file) = app.launch.file.clone() {
             app.open(file, None, &ctx);
         } else {
-            app.picker = Some(Picker::files(&app.config.files, ctx.clone()));
+            app.find_pdf(&ctx);
         }
         app
     }
@@ -342,6 +346,9 @@ impl Pdvim {
                         self.notify(format!("Cannot save history: {e}"));
                     }
                 }
+                Response::RenderSkipped(key) if key.document == self.doc_id => {
+                    self.requested.remove(&key);
+                }
                 Response::Image { key, size, rgba } if key.document == self.doc_id => {
                     self.requested.remove(&key);
                     let bytes = rgba.len();
@@ -400,6 +407,17 @@ impl Pdvim {
         }
         self.poll_reload(ctx);
     }
+    fn find_pdf(&mut self, ctx: &egui::Context) {
+        let recent = match self.store.recent() {
+            Ok(recent) => recent,
+            Err(error) => {
+                self.notify(format!("Cannot read history: {error}"));
+                vec![]
+            }
+        };
+        self.picker = Some(Picker::files(&self.config.files, &recent, ctx.clone()));
+    }
+
     fn set_zoom(&mut self, zoom: f32) {
         if self.sizes.is_empty() {
             return;
@@ -672,7 +690,7 @@ impl Pdvim {
                 }
                 Err(e) => self.notify(format!("Cannot load history: {e}")),
             },
-            Action::FindPdf => self.picker = Some(Picker::files(&self.config.files, ctx.clone())),
+            Action::FindPdf => self.find_pdf(ctx),
             Action::OpenInBrowser => {
                 if self.browser_result.is_some() {
                     self.notify("Browser launch in progress");

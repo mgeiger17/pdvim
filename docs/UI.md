@@ -19,6 +19,8 @@
   display pixel, including quarter-turn rotations. Scroll offsets do not change
   the requested raster size. Linear sampling remains available for temporary
   scaled previews and rasters constrained by memory or GPU limits.
+- Zoom changes request fresh, native-size rasters; the worker skips obsolete
+  viewport targets. LCD-optimized text is configurable independently of zoom.
 
 ## The Picker
 
@@ -42,6 +44,8 @@ explorer remains available through `o` and omits hidden entries.
 Outlines retain visible indentation. Bookmark results show the assigned
 character, file title, page and full path. The recent-file list preserves access
 order when unfiltered; fuzzy scores rank filtered results with stable ties.
+The full PDF finder adds bounded recency/frequency bonuses to fuzzy scores,
+with alphabetical ties. Background batches preserve a manually moved selection.
 
 PDF text search uses the same typography and colors but appears in a compact
 bottom bar to keep the actual document and highlighted matches visible.

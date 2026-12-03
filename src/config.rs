@@ -50,6 +50,7 @@ pub struct Navigation {
 pub struct Rendering {
     pub cache_mb: usize,
     pub max_page_pixels: u64,
+    pub lcd_text: bool,
 }
 
 #[derive(Clone, Deserialize)]
@@ -64,6 +65,8 @@ pub struct LiveReload {
 #[serde(deny_unknown_fields)]
 pub struct Files {
     pub search_root: String,
+    pub include_paths: Vec<String>,
+    pub exclude_paths: Vec<String>,
     pub include_hidden: bool,
     pub skip_sensitive_dirs: bool,
     pub exclude_dirs: Vec<String>,
@@ -100,6 +103,15 @@ impl Config {
     }
 
     pub fn validate(&self) -> Result<()> {
+        for path in &self.files.include_paths {
+            if path.is_empty() {
+                bail!("include_paths must not contain empty paths");
+            }
+            glob::Pattern::new(path).context("Invalid include_paths pattern")?;
+        }
+        if self.files.exclude_paths.iter().any(|path| path.is_empty()) {
+            bail!("exclude_paths must not contain empty paths");
+        }
         let a = &self.appearance;
         for c in [
             &a.background,
@@ -191,9 +203,12 @@ pub fn expand_home(path: &str) -> PathBuf {
     }
 }
 pub fn config_path() -> PathBuf {
-    std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home().join(".config"))
+    config_path_from(std::env::var_os("XDG_CONFIG_HOME").as_deref(), &home())
+}
+fn config_path_from(xdg: Option<&std::ffi::OsStr>, home: &Path) -> PathBuf {
+    xdg.map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .unwrap_or_else(|| home.join(".config"))
         .join("pdvim/config.toml")
 }
 pub fn data_dir() -> PathBuf {
@@ -206,6 +221,24 @@ pub fn data_dir() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn config_uses_xdg_on_all_platforms_and_ignores_invalid_relative_values() {
+        let home = Path::new("/home/reader");
+        for value in [
+            None,
+            Some(std::ffi::OsStr::new("")),
+            Some(std::ffi::OsStr::new("relative")),
+        ] {
+            assert_eq!(
+                config_path_from(value, home),
+                home.join(".config/pdvim/config.toml")
+            );
+        }
+        assert_eq!(
+            config_path_from(Some(std::ffi::OsStr::new("/tmp/config")), home),
+            Path::new("/tmp/config/pdvim/config.toml")
+        );
+    }
     #[test]
     fn defaults_are_valid() {
         let config = toml::from_str::<Config>(DEFAULT_CONFIG).unwrap();
@@ -250,6 +283,28 @@ mod tests {
         config.validate().unwrap();
         assert!(config.files.skip_sensitive_dirs);
         assert_eq!(config.files.exclude_dirs, ["target"]);
+        assert!(config.files.include_paths.contains(&"~/Downloads".into()));
+        assert!(
+            config
+                .files
+                .include_paths
+                .contains(&"~/Library/CloudStorage/OneDrive*".into())
+        );
+    }
+
+    #[test]
+    fn explicit_path_lists_replace_defaults_and_reject_invalid_includes() {
+        let mut base: toml::Value = toml::from_str(DEFAULT_CONFIG).unwrap();
+        merge(&mut base, toml::from_str("[files]\ninclude_paths = []\nexclude_paths = ['~/private']\n[rendering]\nlcd_text = false").unwrap());
+        let mut config: Config = base.try_into().unwrap();
+        config.validate().unwrap();
+        assert!(config.files.include_paths.is_empty());
+        assert_eq!(config.files.exclude_paths, ["~/private"]);
+        assert!(!config.rendering.lcd_text);
+        for pattern in ["", "[broken"] {
+            config.files.include_paths = vec![pattern.into()];
+            assert!(config.validate().is_err());
+        }
     }
 
     #[test]

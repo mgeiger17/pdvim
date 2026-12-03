@@ -299,7 +299,7 @@ fn startup_finder_toolbar_preferences_and_custom_navigation() {
         screenshot: None,
     };
     std::fs::write(&launch.config, format!(
-        "[appearance]\nshow_toolbar = true\n[navigation]\nstep = 120.0\n[files]\nsearch_root = {:?}\n", dir.0
+        "[appearance]\nshow_toolbar = true\n[navigation]\nstep = 120.0\n[files]\nsearch_root = {:?}\ninclude_paths = []\n", dir.0
     )).unwrap();
     let config = Config::load(&launch.config).unwrap();
     let store = Store::open(&dir.0).unwrap();

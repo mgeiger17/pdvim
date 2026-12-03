@@ -274,12 +274,43 @@ impl Pdvim {
                 let shift = self.viewport.min.to_vec2() - self.scroll;
                 let painter = ui.painter().with_clip_rect(self.viewport);
                 let mut visible = Vec::new();
-                for (index, page) in layout.pages.iter().enumerate() {
-                    let rect =
-                        geometry::pixel_aligned_page(page.translate(shift), ctx.pixels_per_point());
-                    if rect.bottom() < self.viewport.top() || rect.top() > self.viewport.bottom() {
-                        continue;
-                    }
+                let render_pages = layout
+                    .pages
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(index, page)| {
+                        let rect = geometry::pixel_aligned_page(
+                            page.translate(shift),
+                            ctx.pixels_per_point(),
+                        );
+                        if rect.bottom() < self.viewport.top()
+                            || rect.top() > self.viewport.bottom()
+                        {
+                            return None;
+                        }
+                        let [width, height] = geometry::page_raster_size(
+                            rect,
+                            self.rotation,
+                            ctx.pixels_per_point(),
+                            self.config.rendering.max_page_pixels,
+                            ctx.input(|i| i.max_texture_side),
+                        );
+                        Some((
+                            index,
+                            rect,
+                            RenderKey {
+                                document: self.doc_id,
+                                page: index,
+                                width,
+                                height,
+                            },
+                        ))
+                    })
+                    .collect::<Vec<_>>();
+                // The worker discards queued rasters from obsolete zoom/viewport states.
+                self.worker
+                    .set_render_targets(render_pages.iter().map(|(_, _, key)| *key));
+                for (index, rect, key) in render_pages {
                     visible.push((index, rect));
                     painter.rect_filled(rect, 0.0, Color32::WHITE);
                     if index + 1 < layout.pages.len() {
@@ -293,19 +324,6 @@ impl Pdvim {
                             color(&self.config.appearance.page_gap_color).unwrap(),
                         );
                     }
-                    let [width, height] = geometry::page_raster_size(
-                        rect,
-                        self.rotation,
-                        ctx.pixels_per_point(),
-                        self.config.rendering.max_page_pixels,
-                        ctx.input(|i| i.max_texture_side),
-                    );
-                    let key = RenderKey {
-                        document: self.doc_id,
-                        page: index,
-                        width,
-                        height,
-                    };
                     if !self.textures.contains_key(&key)
                         && !self.requested.contains(&key)
                         && !self.failed_renders.contains(&key)
@@ -320,7 +338,9 @@ impl Pdvim {
                         self.textures
                             .keys()
                             .filter(|k| k.page == index)
-                            .min_by_key(|k| (k.width - width).abs() + (k.height - height).abs())
+                            .min_by_key(|k| {
+                                (k.width - key.width).abs() + (k.height - key.height).abs()
+                            })
                             .copied()
                     };
                     if let Some(cached) = fallback.and_then(|k| self.textures.get_mut(&k)) {

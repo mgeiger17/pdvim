@@ -3,10 +3,10 @@ use anyhow::{Context, Result, bail};
 use eframe::egui::{self, Rect, pos2};
 use pdfium_render::prelude::*;
 use std::{
-    collections::VecDeque,
+    collections::{HashSet, VecDeque},
     path::{Path, PathBuf},
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicU64, Ordering},
         mpsc::{self, Receiver, Sender},
     },
@@ -64,6 +64,7 @@ pub enum Request {
     },
 }
 pub enum Response {
+    RenderSkipped(RenderKey),
     Reloaded {
         id: u64,
         next_id: u64,
@@ -105,6 +106,7 @@ pub struct Worker {
     pub receiver: Receiver<Response>,
     pub document: Arc<AtomicU64>,
     pub search: Arc<AtomicU64>,
+    render_targets: Arc<Mutex<Option<HashSet<RenderKey>>>>,
 }
 
 pub fn bind(path: Option<&Path>) -> Result<Pdfium> {
@@ -163,14 +165,27 @@ impl Drop for Worker {
 }
 
 impl Worker {
-    pub fn start(path: Option<PathBuf>, ctx: egui::Context) -> Self {
+    pub fn set_render_targets(&self, keys: impl Iterator<Item = RenderKey>) {
+        *self.render_targets.lock().unwrap() = Some(keys.collect());
+    }
+
+    pub fn start(path: Option<PathBuf>, ctx: egui::Context, lcd_text: bool) -> Self {
         let (sender, requests) = mpsc::channel();
         let (responses, receiver) = mpsc::channel();
         let document = Arc::new(AtomicU64::new(0));
         let search = Arc::new(AtomicU64::new(0));
         let doc_epoch = document.clone();
         let search_epoch = search.clone();
+        let render_targets: Arc<Mutex<Option<HashSet<RenderKey>>>> = Arc::default();
+        let targets = render_targets.clone();
         thread::spawn(move || {
+            let wanted = |key: &RenderKey| {
+                targets
+                    .lock()
+                    .unwrap()
+                    .as_ref()
+                    .is_none_or(|keys| keys.contains(key))
+            };
             let send = |response| {
                 let _ = responses.send(response);
                 ctx.request_repaint();
@@ -277,12 +292,17 @@ impl Worker {
                             {
                                 continue;
                             }
+                            if !wanted(&key) {
+                                send(Response::RenderSkipped(key));
+                                continue;
+                            }
                             if let Some(doc) = &doc {
                                 let result = (|| -> Result<_> {
                                     let page = doc.pages().get(key.page as i32)?;
                                     let bitmap = page.render_with_config(
                                         &PdfRenderConfig::new()
                                             .set_target_size(key.width, key.height)
+                                            .use_lcd_text_rendering(lcd_text)
                                             .render_form_data(true),
                                     )?;
                                     Ok((
@@ -290,6 +310,10 @@ impl Worker {
                                         bitmap.as_rgba_bytes(),
                                     ))
                                 })();
+                                if !wanted(&key) {
+                                    send(Response::RenderSkipped(key));
+                                    continue;
+                                }
                                 match result {
                                     Ok((size, rgba)) => send(Response::Image { key, size, rgba }),
                                     Err(e) => send(Response::Error {
@@ -365,6 +389,7 @@ impl Worker {
             receiver,
             document,
             search,
+            render_targets,
         }
     }
 }
@@ -551,10 +576,50 @@ mod tests {
 
     #[test]
     #[ignore = "requires PDFium; run sh scripts/fetch-pdfium.sh first"]
+    fn worker_skips_obsolete_zoom_requests_and_renders_current_target() {
+        let dir = crate::test_support::TestDir::new();
+        let path = dir.pdf("zoom-targets.pdf");
+        let worker = Worker::start(None, egui::Context::default(), true);
+        worker.document.store(1, Ordering::Relaxed);
+        let current = RenderKey {
+            document: 1,
+            page: 0,
+            width: 240,
+            height: 320,
+        };
+        let obsolete = RenderKey {
+            width: 2400,
+            height: 3200,
+            ..current
+        };
+        worker.set_render_targets(std::iter::once(current));
+        worker.sender.send(Request::Open { id: 1, path }).unwrap();
+        worker.sender.send(Request::Render(obsolete)).unwrap();
+        worker.sender.send(Request::Render(current)).unwrap();
+        let next = || {
+            worker
+                .receiver
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .unwrap()
+        };
+        assert!(matches!(next(), Response::Opened { .. }));
+        assert!(matches!(next(), Response::RenderSkipped(key) if key == obsolete));
+        match next() {
+            Response::Image { key, size, rgba } => {
+                assert_eq!(key, current);
+                assert_eq!(size, [240, 320]);
+                assert!(rgba.as_chunks::<4>().0.iter().any(|p| p[0] < 128));
+            }
+            _ => panic!("expected current raster"),
+        }
+    }
+
+    #[test]
+    #[ignore = "requires PDFium; run sh scripts/fetch-pdfium.sh first"]
     fn worker_renders_exact_pixel_dimensions_including_intrinsic_rotation() {
         let dir = crate::test_support::TestDir::new();
         let path = dir.pdf("pixel-grid.pdf");
-        let worker = Worker::start(None, egui::Context::default());
+        let worker = Worker::start(None, egui::Context::default(), true);
         worker.document.store(1, Ordering::Relaxed);
         worker.sender.send(Request::Open { id: 1, path }).unwrap();
         assert!(matches!(
