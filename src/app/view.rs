@@ -346,6 +346,9 @@ impl Pdvim {
                     if let Some(cached) = fallback.and_then(|k| self.textures.get_mut(&k)) {
                         cached.touched = self.frame;
                         paint_page(&painter, rect, cached.texture.id(), self.rotation);
+                        if let Some(timer) = self.load_timer.take() {
+                            timer.mark("first page submitted for display");
+                        }
                     } else {
                         painter.text(
                             rect.center(),

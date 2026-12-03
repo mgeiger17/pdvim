@@ -54,7 +54,7 @@ For a custom installation, set `PDVIM_PDFIUM` or pass `--pdfium /path/to/library
 | `Ctrl+d`, `Ctrl+u` | Next/previous PDF page, preserving relative position |
 | `gg`, `G` | Document start/end |
 | `+`, `-` | Zoom in/out |
-| `_`, `\|` | Fit page width/height |
+| `_`, `\|` | Fit the most visible page to width/height and align its top |
 | `z` | Align the most visible page and fit its height |
 | `/`, `?` | Search forward/backward; Enter starts the search |
 | `n`, `N` | Next match in the search direction / opposite direction |
@@ -78,8 +78,9 @@ For a custom installation, set `PDVIM_PDFIUM` or pass `--pdfium /path/to/library
 | `Esc` | Close an input view or clear the selection |
 | `Ctrl+q` | Close this window |
 
-Pickers share one compact, single-line row component: outline page numbers sit
-in a left column, while file paths, shortcuts and other details sit on the right.
+Pickers share one compact, single-line row component: outline page numbers,
+file paths, shortcuts and other details sit on the right. Outline page numbers
+are plain numbers without brackets; nested titles use four-space indentation.
 Long text is truncated without overlapping neighboring columns; hover reveals
 the complete entry. At the default font size, rows are 20 logical pixels high.
 Use Up/Down, Ctrl+k/j or Ctrl+p/n to select,
@@ -194,7 +195,10 @@ recent-file picker (`O`) keeps strict last-access order when unfiltered.
 Existing databases are migrated automatically; old entries start at one visit.
 
 The PDF finder scans in the background and can be cancelled by closing the
-picker. Hidden entries are excluded by default. `files.skip_sensitive_dirs`
+picker. Breadth-first traversal visits shallow document folders before deep
+development environments. Hover the scan status to see the current directory,
+or the unreadable-entry count to see up to 16 failed paths with OS errors.
+Hidden entries are excluded by default. `files.skip_sensitive_dirs`
 defaults to `true`, including when an older configuration is loaded. It skips
 `~/Music`, `~/Movies`, `~/Pictures`, `~/Videos` and `~/Photos`. On macOS it also
 skips `~/Library`, `~/Desktop`, `~/Documents` and `~/Downloads` to avoid probing
@@ -273,6 +277,14 @@ should keep `libpdfium.so` next to the executable. No system files are installed
 dependency, not the application name.
 
 ## Verification
+
+Document startup reads page dimensions without loading each page's content
+streams. Only visible pages need rasterization. To investigate load delays,
+set `PDVIM_TRACE_LOAD=1` when launching pdvim from a terminal. Timings distinguish
+path resolution, state access, file reading, parsing, metadata preparation and
+the first page submitted for display. Diagnostics are disabled by default and
+do not print document paths. Cloud downloads and cold filesystem caches can
+still affect opening time independently of PDF page count.
 
 ```sh
 cargo fmt --all --check

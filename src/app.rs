@@ -68,6 +68,7 @@ pub struct Pdvim {
     next_doc_id: u64,
     reload: reload::Reload,
     loading: bool,
+    load_timer: Option<crate::diagnostics::LoadTimer>,
     sizes: Vec<PageSize>,
     toc: Vec<TocEntry>,
     zoom: f32,
@@ -157,6 +158,7 @@ impl Pdvim {
             next_doc_id: 0,
             reload: reload::Reload::default(),
             loading: false,
+            load_timer: None,
             sizes: vec![],
             toc: vec![],
             zoom: 1.0,
@@ -232,6 +234,7 @@ impl Pdvim {
         self.last_save = Instant::now();
     }
     fn open(&mut self, path: PathBuf, position: Option<Position>, ctx: &egui::Context) {
+        let timer = crate::diagnostics::LoadTimer::new("open");
         let path = match std::fs::canonicalize(&path) {
             Ok(p) => p,
             Err(e) => {
@@ -239,6 +242,7 @@ impl Pdvim {
                 return;
             }
         };
+        timer.mark("path resolved");
         if self.path.as_ref() == Some(&path) && !self.sizes.is_empty() {
             if let Some(p) = position {
                 self.restore = Some(p);
@@ -247,7 +251,9 @@ impl Pdvim {
             return;
         }
         self.save();
+        timer.mark("previous position saved");
         self.restore = position.or_else(|| self.store.position(&path).ok().flatten());
+        timer.mark("reading position loaded");
         self.initial_fit = self.restore.is_none();
         if !self.sizes.is_empty() {
             self.opening_from = self.path.clone();
@@ -261,6 +267,7 @@ impl Pdvim {
         self.next_doc_id += 1;
         self.doc_id = self.next_doc_id;
         self.watch_file(&path, ctx);
+        timer.mark("file watcher started");
         self.worker.document.store(self.doc_id, Ordering::Relaxed);
         self.search_serial += 1;
         self.worker
@@ -280,6 +287,7 @@ impl Pdvim {
         self.zoom = 1.0;
         self.scroll = Vec2::ZERO;
         self.loading = true;
+        self.load_timer = Some(timer);
         self.fit_mode = None;
         if self
             .worker
@@ -350,6 +358,9 @@ impl Pdvim {
                     self.reload_failed(message, ctx);
                 }
                 Response::Opened { id, metadata } if id == self.doc_id => {
+                    if let Some(timer) = &self.load_timer {
+                        timer.mark("document ready in UI");
+                    }
                     self.sizes = metadata.sizes;
                     self.toc = metadata.toc;
                     self.loading = false;
@@ -367,6 +378,9 @@ impl Pdvim {
                         && let Err(e) = self.store.visit(path, &self.title)
                     {
                         self.notify(format!("Cannot save history: {e}"));
+                    }
+                    if let Some(timer) = &self.load_timer {
+                        timer.mark("history updated");
                     }
                 }
                 Response::RenderSkipped(key) if key.document == self.doc_id => {
@@ -631,8 +645,8 @@ impl Pdvim {
             }
             Action::ZoomIn => self.set_zoom(self.zoom * self.config.navigation.zoom_factor),
             Action::ZoomOut => self.set_zoom(self.zoom / self.config.navigation.zoom_factor),
-            Action::FitWidth => self.fit(true, false),
-            Action::FitHeight => self.fit(false, false),
+            Action::FitWidth => self.fit(true, true),
+            Action::FitHeight => self.fit(false, true),
             Action::AlignPage => self.fit(false, true),
             Action::RotateClockwise | Action::RotateCounterclockwise => {
                 let (page, fraction) = self.layout().position(self.scroll.y);
@@ -790,7 +804,7 @@ impl Pdvim {
                     .toc
                     .iter()
                     .map(|t| Row {
-                        label: format!("{}{}", "  ".repeat(t.depth), t.title),
+                        label: format!("{}{}", "    ".repeat(t.depth), t.title),
                         detail: format!("page {}", t.page + 1),
                         target: Target::Toc {
                             page: t.page,

@@ -14,7 +14,8 @@ renderer. Document rendering must use the display's physical pixel density.
 - `Ctrl+d/u`: next/previous PDF page at the same relative vertical position,
   including differently sized pages.
 - `gg`/`G`: document start/end. `z`: align the most visible page and fit height.
-- `+`/`-`: zoom. `_`: fit width. `|`: fit height.
+- `+`/`-`: zoom. `_`: fit width. `|`: fit height. Both fit commands choose the
+  previously most visible page and align its top with the viewport.
 - Re-render at the current physical display size after zoom changes; discard
   obsolete queued render work. Provide configurable display-optimized text.
 - `/`/`?`: forward/backward text search; `n` repeats the search direction and
@@ -41,7 +42,7 @@ renderer. Document rendering must use the display's physical pixel density.
   `M` for a list, `db{char}` for deletion with a list of assigned characters.
 - `Space t`: searchable hierarchical PDF outline; Enter navigates to its
   destination. No generated table of contents when a PDF has no outline.
-- Compact, single-line picker rows: outline pages on the left, other secondary
+- Compact, single-line picker rows: plain outline page numbers and other secondary
   metadata on the right, keeping the existing colors and typography.
 - Click embedded local PDF links, including printed contents-page links, to
   navigate to sections. Dragging over a link still selects text. Keyboard link

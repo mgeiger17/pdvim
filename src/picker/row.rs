@@ -17,8 +17,8 @@ pub(super) fn page_column_width(ui: &egui::Ui, rows: &[Row], font_size: f32) -> 
     maximum.map_or(0.0, |page| {
         ui.painter()
             .layout_no_wrap(
-                format!("[{page}]"),
-                FontId::monospace(font_size),
+                page.to_string(),
+                FontId::monospace(font_size - 1.0),
                 Color32::WHITE,
             )
             .size()
@@ -27,20 +27,18 @@ pub(super) fn page_column_width(ui: &egui::Ui, rows: &[Row], font_size: f32) -> 
     })
 }
 
-fn columns(rect: Rect, leading: f32, trailing: f32) -> (Rect, Rect, Rect) {
+fn columns(rect: Rect, trailing: f32) -> (Rect, Rect) {
     let inner = rect.shrink2(egui::vec2(6.0, 0.0));
-    let leading = leading.min(inner.width() * 0.3);
     let trailing = trailing.min(inner.width() * 0.42);
-    let first = Rect::from_min_max(inner.min, pos2(inner.left() + leading, inner.bottom()));
     let last = Rect::from_min_max(pos2(inner.right() - trailing, inner.top()), inner.max);
     let label = Rect::from_min_max(
-        pos2(first.right(), inner.top()),
+        inner.min,
         pos2(
-            (last.left() - if trailing > 0.0 { 12.0 } else { 0.0 }).max(first.right()),
+            (last.left() - if trailing > 0.0 { 12.0 } else { 0.0 }).max(inner.left()),
             inner.bottom(),
         ),
     );
-    (first, label, last)
+    (label, last)
 }
 
 fn text(ui: &egui::Ui, rect: Rect, value: &str, font: FontId, color: Color32, right: bool) {
@@ -80,10 +78,12 @@ pub(super) fn paint(
     let muted = color(&appearance.muted).unwrap();
     let font = FontId::monospace(appearance.font_size);
     let page = match row.target {
-        Target::Toc { page, .. } => Some(format!("[{}]", page + 1)),
+        Target::Toc { page, .. } => Some((page + 1).to_string()),
         _ => None,
     };
-    let trailing = if page.is_some() || row.detail.is_empty() {
+    let trailing = if page.is_some() {
+        page_width
+    } else if row.detail.is_empty() {
         0.0
     } else {
         ui.painter()
@@ -96,23 +96,15 @@ pub(super) fn paint(
             .x
             .min(rect.width() * 0.42)
     };
-    let (leading, label, detail) = columns(
-        rect,
-        if page.is_some() { page_width } else { 0.0 },
-        trailing,
+    let (label, detail) = columns(rect, trailing);
+    text(
+        ui,
+        detail,
+        page.as_deref().unwrap_or(&row.detail),
+        FontId::monospace(appearance.font_size - 1.0),
+        muted,
+        true,
     );
-    if let Some(page) = page {
-        text(ui, leading, &page, font.clone(), muted, false);
-    } else {
-        text(
-            ui,
-            detail,
-            &row.detail,
-            FontId::monospace(appearance.font_size - 1.0),
-            muted,
-            true,
-        );
-    }
     text(ui, label, &row.label, font, foreground, false);
 }
 
@@ -124,12 +116,11 @@ mod tests {
     fn compact_columns_are_disjoint_at_small_and_large_widths() {
         for width in [160.0, 280.0, 450.0, 900.0] {
             let rect = Rect::from_min_size(pos2(10.0, 20.0), egui::vec2(width, height(14.0)));
-            for (leading, trailing) in [(80.0, 0.0), (0.0, 400.0), (0.0, 0.0)] {
-                let (first, label, last) = columns(rect, leading, trailing);
-                assert!(first.right() <= label.left());
+            for trailing in [80.0, 400.0, 0.0] {
+                let (label, last) = columns(rect, trailing);
                 assert!(label.right() <= last.left());
                 assert!(label.width() > 0.0);
-                for column in [first, label, last] {
+                for column in [label, last] {
                     assert!(rect.contains_rect(column));
                     assert_eq!(column.height(), 20.0);
                 }
@@ -172,6 +163,11 @@ mod tests {
                     })
                     .collect::<Vec<_>>();
                 assert_eq!(texts.len(), 2);
+                if toc {
+                    assert_eq!(texts[0].1.galley.job.text, "1235");
+                    assert!(texts[0].1.pos.x > texts[1].1.pos.x);
+                    assert_eq!(texts[1].1.galley.job.text, row.label);
+                }
                 for (clip, text) in &texts {
                     assert_eq!(text.galley.rows.len(), 1);
                     assert!(text.galley.size().x <= clip.width() + 0.1);

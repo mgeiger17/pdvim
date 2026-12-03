@@ -429,25 +429,32 @@ impl Worker {
 }
 
 fn load_snapshot<'a>(pdfium: &'a Pdfium, path: &Path) -> Result<PdfDocument<'a>> {
+    let timer = crate::diagnostics::LoadTimer::new("snapshot");
     let before = crate::live::stamp(path);
     let bytes = std::fs::read(path).with_context(|| format!("Cannot read {}", path.display()))?;
+    timer.mark("file read");
     if before.is_none() || before != crate::live::stamp(path) {
         bail!("PDF changed while being read");
     }
     // PDFium reads lazily. Owned bytes keep the current version valid even if
     // an editor truncates or replaces the source file during rendering.
-    pdfium
+    let document = pdfium
         .load_pdf_from_byte_vec(bytes, None)
-        .context("Cannot parse PDF snapshot")
+        .context("Cannot parse PDF snapshot")?;
+    timer.mark("snapshot parsed");
+    Ok(document)
 }
 
 pub fn metadata(doc: &PdfDocument<'_>) -> Result<Metadata> {
+    let timer = crate::diagnostics::LoadTimer::new("metadata");
+    // Read dimensions without parsing content streams on every page.
     let sizes = doc
         .pages()
-        .iter()
-        .map(|page| PageSize {
-            width: page.width().value,
-            height: page.height().value,
+        .page_sizes()?
+        .into_iter()
+        .map(|size| PageSize {
+            width: size.width().value,
+            height: size.height().value,
         })
         .collect::<Vec<_>>();
     if sizes.is_empty() {
@@ -463,6 +470,7 @@ pub fn metadata(doc: &PdfDocument<'_>) -> Result<Metadata> {
     if let Some(root) = doc.bookmarks().root() {
         collect_toc(root, 0, &sizes, &mut toc);
     }
+    timer.mark("sizes and outline ready");
     Ok(Metadata { sizes, toc })
 }
 fn collect_toc(

@@ -55,6 +55,8 @@ pub struct Picker {
     pub query: String,
     pub scanning: bool,
     pub skipped: usize,
+    pub scan_errors: Vec<String>,
+    pub scan_directory: Option<PathBuf>,
     selected: usize,
     filtered: Vec<usize>,
     dirty: bool,
@@ -75,6 +77,8 @@ impl Picker {
             query: String::new(),
             scanning: false,
             skipped: 0,
+            scan_errors: vec![],
+            scan_directory: None,
             selected: 0,
             filtered: vec![],
             dirty: true,
@@ -145,6 +149,8 @@ impl Picker {
                     }
                 }));
                 self.skipped = batch.skipped;
+                self.scan_errors = batch.errors;
+                self.scan_directory = batch.directory;
                 if batch.done {
                     self.scanning = false;
                 }
@@ -285,15 +291,19 @@ impl Picker {
                     format!("{} results", self.filtered.len())
                 };
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(
+                    let progress = ui.label(
                         RichText::new(count)
                             .small()
                             .color(crate::config::color(&config.appearance.muted).unwrap()),
                     );
+                    if let Some(directory) = &self.scan_directory {
+                        progress.on_hover_text(directory.display().to_string());
+                    }
                     if self.skipped > 0 {
                         ui.label(
                             RichText::new(format!("{} unreadable entries", self.skipped)).small(),
-                        );
+                        )
+                        .on_hover_text(self.scan_errors.join("\n"));
                     }
                     if self.kind == Kind::Explorer
                         && ui

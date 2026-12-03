@@ -32,9 +32,9 @@ keyboard handling for commands, files, recent files, bookmarks and outlines.
 3. Search field, or character capture for bookmark assignment/navigation/deletion.
 4. Result count and background discovery state.
 5. Virtualized single-line results, `font_size + 6` logical pixels high, with
-   no vertical inter-row gap. Outline page numbers use a fixed-width left column;
+   no vertical inter-row gap. Plain outline page numbers use a fixed-width right column;
    other metadata is right-aligned and limited to 42% of the available width.
-   Titles retain the remaining space and outline indentation. Text is ellipsized
+   Titles retain the remaining space and four-space outline indentation. Text is ellipsized
    within disjoint column clips; hover reveals complete titles and metadata.
 
 The selected result has a flat accent-tinted background. Enter activates it;

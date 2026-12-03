@@ -2,6 +2,7 @@ pub mod app;
 mod browser;
 pub mod commands;
 pub mod config;
+mod diagnostics;
 mod editor;
 pub mod geometry;
 pub mod input;

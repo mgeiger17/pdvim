@@ -1,7 +1,7 @@
 use super::{Files, is_pdf};
 use crate::config::home;
 use std::{
-    collections::HashSet,
+    collections::{HashSet, VecDeque},
     fs,
     path::{Component, Path, PathBuf},
     sync::{
@@ -17,6 +17,8 @@ pub(super) struct Batch {
     pub paths: Vec<PathBuf>,
     pub done: bool,
     pub skipped: usize,
+    pub errors: Vec<String>,
+    pub directory: Option<PathBuf>,
 }
 
 pub(super) struct Scan {
@@ -31,6 +33,8 @@ struct Policy {
     config: Files,
     excluded_home_dirs: Vec<PathBuf>,
     macos: bool,
+    errors: Vec<String>,
+    skipped: usize,
 }
 
 impl Policy {
@@ -40,6 +44,8 @@ impl Policy {
             names.extend(["Library", "Desktop", "Documents", "Downloads"]);
         }
         let root = absolute(&resolve(&config.search_root, home, home));
+        let mut errors = Vec::new();
+        let mut skipped = 0;
         let included = config
             .include_paths
             .iter()
@@ -53,7 +59,13 @@ impl Policy {
                 glob::glob(&path.to_string_lossy())
                     .into_iter()
                     .flatten()
-                    .filter_map(Result::ok)
+                    .filter_map(|result| match result {
+                        Ok(path) => Some(path),
+                        Err(error) => {
+                            record_error(error.path(), error.error(), &mut skipped, &mut errors);
+                            None
+                        }
+                    })
                     .map(|p| absolute(&p))
                     .collect()
             })
@@ -77,6 +89,8 @@ impl Policy {
             },
             config,
             macos,
+            errors,
+            skipped,
         }
     }
 
@@ -125,6 +139,18 @@ impl Policy {
                     .eq_ignore_ascii_case(part.as_os_str().as_encoded_bytes())
             })
         })
+    }
+}
+
+fn record_error(
+    path: &Path,
+    error: &std::io::Error,
+    skipped: &mut usize,
+    errors: &mut Vec<String>,
+) {
+    *skipped += 1;
+    if errors.len() < 16 {
+        errors.push(format!("{}: {error}", path.display()));
     }
 }
 
@@ -182,13 +208,16 @@ impl Scan {
         thread::spawn(move || {
             let policy = policy();
             let mut paths = Vec::new();
-            let mut skipped = 0;
+            let mut skipped = policy.skipped;
+            let mut errors = policy.errors.clone();
             let mut last_batch = Instant::now();
-            let mut directories = vec![policy.root.clone()];
-            directories.extend(policy.included.iter().cloned());
+            // Breadth-first traversal yields document folders before deep tool
+            // environments can monopolize discovery. Includes are visited first.
+            let mut directories = VecDeque::from(policy.included.clone());
+            directories.push_back(policy.root.clone());
             let mut visited = HashSet::new();
             let mut found = HashSet::new();
-            while let Some(directory) = directories.pop() {
+            while let Some(directory) = directories.pop_front() {
                 if stop.load(Ordering::Relaxed) {
                     return;
                 }
@@ -196,6 +225,22 @@ impl Scan {
                 // first can already trigger a macOS privacy permission dialog.
                 if !visited.insert(directory.clone()) || policy.skip_directory(&directory) {
                     continue;
+                }
+                if last_batch.elapsed() >= Duration::from_millis(100) {
+                    if sender
+                        .send(Batch {
+                            paths: std::mem::take(&mut paths),
+                            done: false,
+                            skipped,
+                            errors: errors.clone(),
+                            directory: Some(directory.clone()),
+                        })
+                        .is_err()
+                    {
+                        return;
+                    }
+                    ctx.request_repaint();
+                    last_batch = Instant::now();
                 }
                 match fs::symlink_metadata(&directory) {
                     Ok(metadata) if metadata.is_dir() => {}
@@ -207,15 +252,15 @@ impl Scan {
                     }
                     Ok(_) => continue,
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-                    Err(_) => {
-                        skipped += 1;
+                    Err(error) => {
+                        record_error(&directory, &error, &mut skipped, &mut errors);
                         continue;
                     }
                 }
                 let entries = match fs::read_dir(&directory) {
                     Ok(entries) => entries,
-                    Err(_) => {
-                        skipped += 1;
+                    Err(error) => {
+                        record_error(&directory, &error, &mut skipped, &mut errors);
                         continue;
                     }
                 };
@@ -225,8 +270,8 @@ impl Scan {
                     }
                     let entry = match entry {
                         Ok(entry) => entry,
-                        Err(_) => {
-                            skipped += 1;
+                        Err(error) => {
+                            record_error(&directory, &error, &mut skipped, &mut errors);
                             continue;
                         }
                     };
@@ -241,13 +286,13 @@ impl Scan {
                         continue;
                     }
                     match entry.file_type() {
-                        Ok(kind) if kind.is_dir() => directories.push(path),
+                        Ok(kind) if kind.is_dir() => directories.push_back(path),
                         Ok(kind)
                             if kind.is_file() && is_pdf(&path) && found.insert(path.clone()) =>
                         {
                             paths.push(path)
                         }
-                        Err(_) => skipped += 1,
+                        Err(error) => record_error(&path, &error, &mut skipped, &mut errors),
                         _ => {}
                     }
                     if paths.len() >= 128
@@ -258,6 +303,8 @@ impl Scan {
                                 paths: std::mem::take(&mut paths),
                                 done: false,
                                 skipped,
+                                errors: errors.clone(),
+                                directory: Some(directory.clone()),
                             })
                             .is_err()
                         {
@@ -272,6 +319,8 @@ impl Scan {
                 paths,
                 done: true,
                 skipped,
+                errors,
+                directory: None,
             });
             ctx.request_repaint();
         });
@@ -318,6 +367,44 @@ mod tests {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, b"fixture").unwrap();
         path
+    }
+
+    #[test]
+    fn breadth_first_scan_finds_shallow_documents_before_deep_environments() {
+        let dir = TestDir::new();
+        let shallow = pdf(&dir.0, "papers/important.pdf");
+        let deep = pdf(&dir.0, "tools/environment/packages/vendor/assets/icon.pdf");
+        let scan = Scan::with_policy(
+            Policy::new(config(&dir.0), &dir.0, false),
+            eframe::egui::Context::default(),
+        );
+        let mut paths = Vec::new();
+        loop {
+            let batch = scan.receiver.recv_timeout(Duration::from_secs(5)).unwrap();
+            paths.extend(batch.paths);
+            if batch.done {
+                break;
+            }
+        }
+        assert_eq!(paths, [shallow, deep]);
+    }
+
+    #[test]
+    fn diagnostic_samples_are_bounded_and_include_the_failed_path() {
+        let mut skipped = 0;
+        let mut errors = Vec::new();
+        for i in 0..30 {
+            record_error(
+                Path::new(&format!("/cloud/folder-{i}")),
+                &std::io::Error::from(std::io::ErrorKind::PermissionDenied),
+                &mut skipped,
+                &mut errors,
+            );
+        }
+        assert_eq!(skipped, 30);
+        assert_eq!(errors.len(), 16);
+        assert!(errors[0].contains("/cloud/folder-0"));
+        assert!(errors[0].contains("permission denied"));
     }
 
     #[test]
