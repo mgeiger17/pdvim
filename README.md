@@ -56,6 +56,7 @@ For a custom installation, set `PDVIM_PDFIUM` or pass `--pdfium /path/to/library
 | `t` | New independent window with PDF finder |
 | `Space Tab` | Load the previous file in the current window |
 | `Space b` | Open the current PDF in the default browser |
+| `Space p` | Copy the absolute path of the current PDF |
 | `Space t` | PDF table of contents |
 | `m` then a character | Set/replace a global bookmark |
 | Backtick then a character | Jump to a global bookmark |
@@ -106,9 +107,15 @@ step = 80.0
 scroll_speed = 950.0
 hold_delay_ms = 180
 
+[live_reload]
+enabled = true
+poll_interval_ms = 500
+debounce_ms = 300
+
 [keys]
 toggle_toolbar = ["<Cmd-s>"]
 open_in_browser = ["<Space> b"]
+copy_file_path = ["<Space> p"]
 fit_width = ["_"]
 table_of_contents = ["<Space> t"]
 
@@ -142,6 +149,34 @@ picker. Hidden entries are excluded by default; excluded directory names are
 configurable. Symbolic links are not followed, and unreadable entries are
 counted instead of aborting the scan. PDFs are never modified.
 
+## Live PDF Reloading
+
+Live reloading is enabled by default. One background monitor per document checks
+only file metadata every 500 ms; it does not scan directories, hash the document,
+or read PDF contents while the file is unchanged. Once a change remains stable
+for at least 300 ms, the PDF worker reads and validates a new snapshot. With the
+default settings, detection normally takes about 0.5-1 second after the last
+write, plus the time needed to load and render the new version. Network mounts
+may delay metadata visibility.
+
+In-place saves, atomic file replacements, deletion and recreation are supported.
+The last valid version stays available when a save produces an unreadable or
+incomplete PDF. Transient failures receive three delayed retries, then wait for
+another file change. There is no unbounded parsing loop for a broken file.
+
+Reloading preserves zoom, view rotation and relative reading position. If pages
+were removed, the position is clamped to the last remaining page. Rendered pages,
+text and search results are refreshed; selection is cleared because its old
+character offsets may no longer apply. An open outline picker is refreshed while
+retaining its query. Reloads do not change recent-file order or global bookmarks.
+
+Each window owns a snapshot of the PDF bytes in addition to its bounded raster
+cache. While validating a replacement, the old and new PDF snapshots temporarily
+coexist in memory. This prevents lazy PDF rendering from reading a file while
+another process is truncating it. Large PDFs therefore require additional memory
+roughly proportional to their file size. Set `[live_reload] enabled = false` to
+disable automatic reloads; snapshot-based rendering remains in use.
+
 ## Packages
 
 ```sh
@@ -152,6 +187,8 @@ This builds `dist/pdvim.app` on macOS or `dist/pdvim/` on Linux, including the
 matching PDFium library and third-party license notices. The macOS app is a
 local unsigned development build, not a notarized distribution. Linux users
 should keep `libpdfium.so` next to the executable. No system files are installed.
+`pdvim --version` reports the application version. PDFium is the rendering
+dependency, not the application name.
 
 ## Verification
 
@@ -175,6 +212,12 @@ password prompt, annotations, document editing or cryptographic signature UI.
 Rendering is bounded by the configured cache and per-page pixel limit, as well
 as the GPU's maximum texture dimension. Very high zoom levels can reach that
 limit; this version renders whole pages rather than tiles.
+
+The test suite covers path copying and configurable bindings, debounced file
+monitoring, atomic replacements, failed-save recovery, bounded retries, document
+switches during reload, page-count changes, view preservation and refreshed
+search/outline data. The real-PDF tests use generated fixtures and do not open
+external browsers or change the system clipboard.
 
 See [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md) for the agreed scope and
 [`docs/UI.md`](docs/UI.md) for the shared UI and module ownership rules.
