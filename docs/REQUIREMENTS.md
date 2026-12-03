@@ -32,6 +32,10 @@ renderer. Document rendering must use the display's physical pixel density.
 - `Space t`: searchable hierarchical PDF outline; Enter navigates to its
   destination. No generated table of contents when a PDF has no outline.
 - `Space b`: open the current local PDF in the default web browser.
+- `Space p`: copy the current PDF's absolute path to the clipboard.
+- Automatically reload changed PDFs in the background, preserving the reading
+  position, zoom and rotation. Keep the last valid snapshot during incomplete
+  saves; support atomic replacement and make automatic reload configurable.
 - `r`/`R`: rotate every displayed page clockwise/counterclockwise. Never modify
   the source PDF.
 - A Vim-like bottom status line: current page/total pages and file title.

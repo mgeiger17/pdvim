@@ -48,13 +48,21 @@ bottom bar to keep the actual document and highlighted matches visible.
 - `geometry`: page layout, relative navigation and rotation transforms.
 - `state`: transactional SQLite history, positions and global bookmarks.
 - `pdf`: a background worker owning PDFium; no PDF handles in the UI.
+- `live`: cancellable metadata-only file monitoring and change debouncing.
 - `picker`: the shared picker and cancellable directory discovery.
 - `app`: application state, action dispatch and composition of the native view.
 - `app/view`: native panels, PDF canvas, highlights and selection geometry.
+- `app/reload`: transactional reload coordination, bounded retries and view restoration.
 - `app/tests`: input-driven application workflow regression tests.
 
 Rendering requests and responses carry document IDs. Searches also carry their
 own generation, so stale responses cannot overwrite the active document or
 query. SQLite WAL and short transactions allow independent windows to share
 bookmarks and recent-file history without rewriting an entire state file.
+
+A reload does not clear the current document until the worker has a valid
+replacement. Each attempt reserves a new document ID; the worker atomically
+checks the current generation before committing it. Late results cannot replace
+a document opened in the meantime. PDFium reads owned byte snapshots rather than
+a file that may be truncated by another process.
 

@@ -21,6 +21,11 @@ zoom_factor = 1.15
 cache_mb = 256
 max_page_pixels = 32000000
 
+[live_reload]
+enabled = true
+poll_interval_ms = 500
+debounce_ms = 300
+
 [files]
 search_root = "~"
 include_hidden = false
@@ -60,6 +65,7 @@ list_bookmarks = ["M"]
 delete_bookmark = ["d b"]
 previous_file = ["<Space> <Tab>"]
 open_in_browser = ["<Space> b"]
+copy_file_path = ["<Space> p"]
 table_of_contents = ["<Space> t"]
 rotate_clockwise = ["r"]
 rotate_counterclockwise = ["R"]

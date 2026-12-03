@@ -1,5 +1,6 @@
 use super::*;
 use crate::test_support::TestDir;
+mod live;
 
 fn frame(app: &mut Pdvim, ctx: &egui::Context, events: Vec<Event>, size: Vec2) -> egui::FullOutput {
     let raw = egui::RawInput {
@@ -324,6 +325,21 @@ fn startup_finder_toolbar_preferences_and_custom_navigation() {
     press(&mut app, &ctx, "b");
     assert_eq!(app.message.as_ref().unwrap().0, "No PDF open");
     assert!(app.browser_result.is_none());
+    press(&mut app, &ctx, " ");
+    let output = frame(
+        &mut app,
+        &ctx,
+        vec![Event::Text("p".into())],
+        vec2(1100.0, 850.0),
+    );
+    assert_eq!(app.message.as_ref().unwrap().0, "No PDF open");
+    assert!(
+        !output
+            .platform_output
+            .commands
+            .iter()
+            .any(|cmd| matches!(cmd, egui::OutputCommand::CopyText(_)))
+    );
     special(&mut app, &ctx, Key::S, modifiers);
     assert!(app.config.appearance.show_toolbar);
     app.sizes = vec![PageSize {

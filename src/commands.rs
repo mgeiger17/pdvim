@@ -47,6 +47,7 @@ actions! {
     DeleteBookmark => ("delete_bookmark", "Delete Global Bookmark"),
     PreviousFile => ("previous_file", "Switch to Previous File"),
     OpenInBrowser => ("open_in_browser", "Open Current PDF in Browser"),
+    CopyFilePath => ("copy_file_path", "Copy Absolute File Path"),
     TableOfContents => ("table_of_contents", "Open Table of Contents"),
     RotateClockwise => ("rotate_clockwise", "Rotate Document Clockwise"),
     RotateCounterclockwise => ("rotate_counterclockwise", "Rotate Document Counterclockwise"),

@@ -1,3 +1,4 @@
+mod reload;
 #[cfg(test)]
 mod tests;
 mod view;
@@ -64,6 +65,8 @@ pub struct Pdvim {
     opening_from: Option<PathBuf>,
     title: String,
     doc_id: u64,
+    next_doc_id: u64,
+    reload: reload::Reload,
     loading: bool,
     sizes: Vec<PageSize>,
     toc: Vec<TocEntry>,
@@ -86,6 +89,7 @@ pub struct Pdvim {
     search_direction: i32,
     search_serial: u64,
     searching: bool,
+    search_jump_on_completion: bool,
     matches: Vec<Match>,
     current_match: Option<usize>,
     message: Option<(String, Instant)>,
@@ -143,6 +147,8 @@ impl Pdvim {
             opening_from: None,
             title: "Pdvim".into(),
             doc_id: 0,
+            next_doc_id: 0,
+            reload: reload::Reload::default(),
             loading: false,
             sizes: vec![],
             toc: vec![],
@@ -165,6 +171,7 @@ impl Pdvim {
             search_direction: 1,
             search_serial: 0,
             searching: false,
+            search_jump_on_completion: true,
             matches: vec![],
             current_match: None,
             message: None,
@@ -241,7 +248,9 @@ impl Pdvim {
             .unwrap_or_default()
             .to_string_lossy()
             .into_owned();
-        self.doc_id += 1;
+        self.next_doc_id += 1;
+        self.doc_id = self.next_doc_id;
+        self.watch_file(&path, ctx);
         self.worker.document.store(self.doc_id, Ordering::Relaxed);
         self.search_serial += 1;
         self.worker
@@ -249,12 +258,7 @@ impl Pdvim {
             .store(self.search_serial, Ordering::Relaxed);
         self.sizes.clear();
         self.toc.clear();
-        self.text.clear();
-        self.text_requested.clear();
-        self.textures.clear();
-        self.requested.clear();
-        self.failed_renders.clear();
-        self.selection = None;
+        self.clear_page_data();
         self.matches.clear();
         self.current_match = None;
         self.searching = false;
@@ -304,6 +308,20 @@ impl Pdvim {
         }
         for response in self.worker.receiver.try_iter().collect::<Vec<_>>() {
             match response {
+                Response::Reloaded {
+                    id,
+                    next_id,
+                    metadata,
+                } if id == self.doc_id && self.reload.pending == Some(next_id) => {
+                    self.finish_reload(next_id, metadata, ctx);
+                }
+                Response::ReloadFailed {
+                    id,
+                    next_id,
+                    message,
+                } if id == self.doc_id && self.reload.pending == Some(next_id) => {
+                    self.reload_failed(message, ctx);
+                }
                 Response::Opened { id, metadata } if id == self.doc_id => {
                     self.sizes = metadata.sizes;
                     self.toc = metadata.toc;
@@ -355,7 +373,9 @@ impl Pdvim {
                     self.matches.extend(matches);
                     if done {
                         self.searching = false;
-                        self.jump_match(false);
+                        if self.search_jump_on_completion {
+                            self.jump_match(false);
+                        }
                     }
                 }
                 Response::Error {
@@ -375,6 +395,7 @@ impl Pdvim {
                 _ => {}
             }
         }
+        self.poll_reload(ctx);
     }
     fn set_zoom(&mut self, zoom: f32) {
         if self.sizes.is_empty() {
@@ -427,6 +448,7 @@ impl Pdvim {
         self.matches.clear();
         self.current_match = None;
         self.searching = true;
+        self.search_jump_on_completion = true;
         let _ = self.worker.sender.send(Request::Search {
             id: self.doc_id,
             serial: self.search_serial,
@@ -592,6 +614,18 @@ impl Pdvim {
             Action::NextMatch => self.jump_match(false),
             Action::PreviousMatch => self.jump_match(true),
             Action::CopySelection => self.copy(ctx),
+            Action::CopyFilePath => {
+                if let Some(path) = &self.path {
+                    if let Some(path) = path.to_str() {
+                        ctx.copy_text(path.to_owned());
+                        self.notify("Copied absolute file path");
+                    } else {
+                        self.notify("File path cannot be represented as clipboard text");
+                    }
+                } else {
+                    self.notify("No PDF open");
+                }
+            }
             Action::ToggleToolbar => {
                 self.config.appearance.show_toolbar = !self.config.appearance.show_toolbar;
             }

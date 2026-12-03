@@ -42,12 +42,37 @@ pub struct RenderKey {
 }
 
 pub enum Request {
-    Open { id: u64, path: PathBuf },
+    Open {
+        id: u64,
+        path: PathBuf,
+    },
+    Reload {
+        id: u64,
+        next_id: u64,
+        path: PathBuf,
+    },
     Render(RenderKey),
-    Text { id: u64, page: usize },
-    Search { id: u64, serial: u64, query: String },
+    Text {
+        id: u64,
+        page: usize,
+    },
+    Search {
+        id: u64,
+        serial: u64,
+        query: String,
+    },
 }
 pub enum Response {
+    Reloaded {
+        id: u64,
+        next_id: u64,
+        metadata: Metadata,
+    },
+    ReloadFailed {
+        id: u64,
+        next_id: u64,
+        message: String,
+    },
     Opened {
         id: u64,
         metadata: Metadata,
@@ -185,7 +210,7 @@ impl Worker {
                             search_job = None;
                             doc = None;
                             current = id;
-                            match pdfium.load_pdf_from_file(&path, None) {
+                            match load_snapshot(&pdfium, &path) {
                                 Ok(opened) => match metadata(&opened) {
                                     Ok(metadata) => {
                                         doc = Some(opened);
@@ -204,6 +229,44 @@ impl Worker {
                                         path.display()
                                     ),
                                     render: None,
+                                }),
+                            }
+                        }
+                        Request::Reload { id, next_id, path } => {
+                            if id != current || id != doc_epoch.load(Ordering::Relaxed) {
+                                continue;
+                            }
+                            let result = load_snapshot(&pdfium, &path).and_then(|opened| {
+                                let metadata = metadata(&opened)?;
+                                Ok((opened, metadata))
+                            });
+                            match result {
+                                Ok((opened, metadata)) => {
+                                    // Do not overwrite a newer Open request while a reload was parsing.
+                                    if doc_epoch
+                                        .compare_exchange(
+                                            id,
+                                            next_id,
+                                            Ordering::Relaxed,
+                                            Ordering::Relaxed,
+                                        )
+                                        .is_err()
+                                    {
+                                        continue;
+                                    }
+                                    doc = Some(opened);
+                                    current = next_id;
+                                    search_job = None;
+                                    send(Response::Reloaded {
+                                        id,
+                                        next_id,
+                                        metadata,
+                                    });
+                                }
+                                Err(error) => send(Response::ReloadFailed {
+                                    id,
+                                    next_id,
+                                    message: format!("{error:#}"),
                                 }),
                             }
                         }
@@ -303,6 +366,19 @@ impl Worker {
             search,
         }
     }
+}
+
+fn load_snapshot<'a>(pdfium: &'a Pdfium, path: &Path) -> Result<PdfDocument<'a>> {
+    let before = crate::live::stamp(path);
+    let bytes = std::fs::read(path).with_context(|| format!("Cannot read {}", path.display()))?;
+    if before.is_none() || before != crate::live::stamp(path) {
+        bail!("PDF changed while being read");
+    }
+    // PDFium reads lazily. Owned bytes keep the current version valid even if
+    // an editor truncates or replaces the source file during rendering.
+    pdfium
+        .load_pdf_from_byte_vec(bytes, None)
+        .context("Cannot parse PDF snapshot")
 }
 
 pub fn metadata(doc: &PdfDocument<'_>) -> Result<Metadata> {

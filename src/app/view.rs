@@ -426,6 +426,7 @@ impl Pdvim {
                     response.context_menu(|ui| {
                         for action in [
                             Action::CopySelection,
+                            Action::CopyFilePath,
                             Action::SearchForward,
                             Action::FitWidth,
                             Action::FitHeight,

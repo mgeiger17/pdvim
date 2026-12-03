@@ -15,6 +15,7 @@ pub struct Config {
     pub appearance: Appearance,
     pub navigation: Navigation,
     pub rendering: Rendering,
+    pub live_reload: LiveReload,
     pub files: Files,
     pub keys: BTreeMap<String, Vec<String>>,
     pub picker_keys: BTreeMap<String, Vec<String>>,
@@ -49,6 +50,14 @@ pub struct Navigation {
 pub struct Rendering {
     pub cache_mb: usize,
     pub max_page_pixels: u64,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LiveReload {
+    pub enabled: bool,
+    pub poll_interval_ms: u64,
+    pub debounce_ms: u64,
 }
 
 #[derive(Clone, Deserialize)]
@@ -108,6 +117,11 @@ impl Config {
             bail!("font_size must be 10..32");
         }
         let n = &self.navigation;
+        if !(100..=60000).contains(&self.live_reload.poll_interval_ms)
+            || !(100..=10000).contains(&self.live_reload.debounce_ms)
+        {
+            bail!("live_reload poll_interval_ms must be 100..60000 and debounce_ms 100..10000");
+        }
         if !n.zoom_factor.is_finite() || !(1.01..=2.0).contains(&n.zoom_factor) {
             bail!("zoom_factor must be 1.01..2");
         }
@@ -217,5 +231,32 @@ mod tests {
         assert_eq!(c.appearance.page_gap, 17.0);
         assert!(c.keys["zoom_in"].is_empty());
         assert_eq!(c.keys["zoom_out"], ["-"]);
+        assert!(c.live_reload.enabled);
+        assert_eq!(c.keys["copy_file_path"], ["<Space> p"]);
+    }
+
+    #[test]
+    fn live_reload_intervals_are_bounded_and_path_shortcut_can_be_remapped() {
+        let mut base: toml::Value = toml::from_str(DEFAULT_CONFIG).unwrap();
+        merge(&mut base, toml::from_str("[live_reload]\nenabled = false\npoll_interval_ms = 1000\n[keys]\ncopy_file_path = ['<C-p>']").unwrap());
+        let mut config: Config = base.try_into().unwrap();
+        config.validate().unwrap();
+        assert!(!config.live_reload.enabled);
+        assert_eq!(config.live_reload.debounce_ms, 300);
+        let bindings = crate::input::Bindings::new(&config.keys).unwrap();
+        assert_eq!(
+            bindings.exact(&["<C-p>".into()]),
+            Some(Action::CopyFilePath)
+        );
+        assert_eq!(bindings.exact(&["<Space>".into(), "p".into()]), None);
+        for interval in [0, 99, 60001, u64::MAX] {
+            config.live_reload.poll_interval_ms = interval;
+            assert!(config.validate().is_err());
+        }
+        config.live_reload.poll_interval_ms = 500;
+        for interval in [0, 99, 10001, u64::MAX] {
+            config.live_reload.debounce_ms = interval;
+            assert!(config.validate().is_err());
+        }
     }
 }

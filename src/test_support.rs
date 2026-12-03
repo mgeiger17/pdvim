@@ -16,11 +16,21 @@ impl TestDir {
         Self(path)
     }
     pub fn pdf(&self, name: &str) -> PathBuf {
-        let content =
-            "BT /F1 24 Tf 50 700 Td (Alpha beta Pdvim) Tj 0 -40 Td (Second line Alpha) Tj ET";
+        self.pdf_version(name, "Alpha", 3)
+    }
+    pub fn pdf_version(&self, name: &str, word: &str, pages: usize) -> PathBuf {
+        assert!((1..=3).contains(&pages));
+        assert!(word.chars().all(|c| c.is_ascii_alphanumeric()));
+        let content = format!(
+            "BT /F1 24 Tf 50 700 Td ({word} beta Pdvim) Tj 0 -40 Td (Second line {word}) Tj ET"
+        );
+        let kids = (3..3 + pages)
+            .map(|id| format!("{id} 0 R"))
+            .collect::<Vec<_>>()
+            .join(" ");
         let objects=[
             "<< /Type /Catalog /Pages 2 0 R /Outlines 9 0 R >>".to_owned(),
-            "<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 >>".to_owned(),
+            format!("<< /Type /Pages /Kids [{kids}] /Count {pages} >>"),
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /Font << /F1 6 0 R >> >> /Contents 7 0 R >>".to_owned(),
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 1000] /Resources << /Font << /F1 6 0 R >> >> /Contents 7 0 R >>".to_owned(),
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Rotate 90 /Resources << /Font << /F1 6 0 R >> >> /Contents 7 0 R >>".to_owned(),
