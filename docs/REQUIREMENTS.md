@@ -24,7 +24,8 @@ renderer. Document rendering must use the display's physical pixel density.
   obsolete queued render work. Provide configurable display-optimized text.
 - `/`/`?`: forward/backward text search; `n` repeats the search direction and
   `N` reverses it. Results wrap around the document.
-- Mouse text selection; `y` copies selected text to the system clipboard.
+- Mouse text selection; `y` and Command+c (macOS) or Control+c (Linux) copy
+  selected text to the system clipboard. Input fields retain native text copying.
 - `:`: searchable commands with readable English names.
 - Keep the last ten distinct confirmed PDF searches, commands and file queries
   in separate persistent histories. Up begins recall; Up/Down browse and restore

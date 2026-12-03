@@ -60,7 +60,7 @@ For a custom installation, set `PDVIM_PDFIUM` or pass `--pdfium /path/to/library
 | `z` | Align the most visible page and fit its height |
 | `/`, `?` | Search forward/backward; Enter starts the search |
 | `n`, `N` | Next match in the search direction / opposite direction |
-| `y` | Copy mouse-selected text |
+| `y`, `Cmd+c` (macOS), `Ctrl+c` (Linux) | Copy mouse-selected text |
 | `:` | Fuzzy command palette |
 | `:` then `Edit Config`, Enter | Open the active configuration in the system editor |
 | `Cmd+s` (macOS), `Ctrl+s` (Linux) | Show/hide the toolbar |
@@ -154,6 +154,7 @@ fit_width = ["_"]
 table_of_contents = ["<Space> t"]
 goto_page = ["<C-g>"]
 edit_config = ["<Cmd-,>"]
+copy_selection = ["y", "<Cmd-c>"]
 
 [files]
 search_root = "~"

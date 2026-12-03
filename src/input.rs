@@ -140,6 +140,12 @@ impl Sequence {
 // German layouts, especially +, _, |, :, ?, and uppercase bindings.
 pub fn token(event: &Event) -> Option<String> {
     match event {
+        // Winit translates the platform clipboard shortcut into a semantic event.
+        Event::Copy => Some(if cfg!(target_os = "macos") {
+            "<Cmd-c>".into()
+        } else {
+            "<C-c>".into()
+        }),
         Event::Text(s) if s.chars().count() == 1 => Some(if s == " " {
             "<Space>".into()
         } else {
@@ -266,5 +272,28 @@ mod tests {
                 Some(Action::EditConfig)
             );
         }
+    }
+
+    #[test]
+    fn native_copy_event_uses_the_configurable_platform_binding() {
+        let config: crate::config::Config = toml::from_str(crate::config::DEFAULT_CONFIG).unwrap();
+        for (mac, shortcut) in [(true, "<Cmd-c>"), (false, "<C-c>")] {
+            let bindings = Bindings::for_platform(&config.keys, mac).unwrap();
+            assert_eq!(
+                bindings.exact(&[shortcut.into()]),
+                Some(Action::CopySelection)
+            );
+            assert_eq!(bindings.exact(&["y".into()]), Some(Action::CopySelection));
+        }
+        let token = token(&Event::Copy).unwrap();
+        let mut keys = config.keys;
+        let bindings = Bindings::for_platform(&keys, cfg!(target_os = "macos")).unwrap();
+        assert_eq!(
+            bindings.exact(std::slice::from_ref(&token)),
+            Some(Action::CopySelection)
+        );
+        keys.insert("copy_selection".into(), vec!["y".into()]);
+        let bindings = Bindings::for_platform(&keys, cfg!(target_os = "macos")).unwrap();
+        assert_eq!(bindings.exact(&[token]), None);
     }
 }
