@@ -147,4 +147,25 @@ mod tests {
         assert!(s.delete_bookmark('a').unwrap());
         assert!(!s.delete_bookmark('a').unwrap());
     }
+
+    #[test]
+    fn independent_connections_share_bookmarks_without_lost_updates() {
+        let dir = crate::test_support::TestDir::new();
+        let first = Store::open(&dir.0).unwrap();
+        let second = Store::open(&dir.0).unwrap();
+        for (store, key) in [(&first, 'a'), (&second, 'b')] {
+            store
+                .set_bookmark(&Bookmark {
+                    key,
+                    path: "/tmp/shared.pdf".into(),
+                    title: "Shared".into(),
+                    position: Position::default(),
+                })
+                .unwrap();
+        }
+        assert_eq!(first.bookmarks().unwrap().len(), 2);
+        assert_eq!(second.bookmarks().unwrap().len(), 2);
+        first.delete_bookmark('a').unwrap();
+        assert_eq!(second.bookmarks().unwrap()[0].key, 'b');
+    }
 }

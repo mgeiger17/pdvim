@@ -259,7 +259,7 @@ impl Picker {
                 } else {
                     format!("{} results", self.filtered.len())
                 };
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.label(
                         RichText::new(count)
                             .small()
@@ -272,7 +272,13 @@ impl Picker {
                     }
                     if self.kind == Kind::Explorer
                         && ui
-                            .small_button("..")
+                            .add_sized(
+                                [22.0, 22.0],
+                                egui::Button::new(
+                                    RichText::new(egui_phosphor::regular::ARROW_UP).size(14.0),
+                                )
+                                .frame(false),
+                            )
                             .on_hover_text("Parent Directory")
                             .clicked()
                     {
@@ -314,6 +320,8 @@ impl Picker {
                                 egui::vec2(ui.available_width(), row_height),
                                 egui::Sense::click(),
                             );
+                            let response =
+                                response.on_hover_text(format!("{}\n{}", row.label, row.detail));
                             let selected = rank == self.selected;
                             if selected || response.hovered() {
                                 ui.painter().rect_filled(
@@ -483,5 +491,43 @@ mod tests {
         assert_eq!(ranked(&rows, ""), vec![0, 1]);
         assert_eq!(ranked(&rows, "agrth"), vec![1]);
         assert!(ranked(&rows, "zzzz").is_empty());
+    }
+
+    #[test]
+    fn discovery_respects_hidden_and_excluded_directories() {
+        let dir = crate::test_support::TestDir::new();
+        std::fs::create_dir_all(dir.0.join("node_modules")).unwrap();
+        std::fs::create_dir_all(dir.0.join("papers")).unwrap();
+        for path in [
+            "paper.PDF",
+            ".hidden.pdf",
+            "notes.txt",
+            "node_modules/vendor.pdf",
+            "papers/nested.pdf",
+        ] {
+            std::fs::write(dir.0.join(path), b"").unwrap();
+        }
+        let config = Files {
+            search_root: dir.0.display().to_string(),
+            include_hidden: false,
+            exclude_dirs: vec!["node_modules".into()],
+        };
+        let scan = Scan::start(config, egui::Context::default());
+        let mut paths = Vec::new();
+        loop {
+            let batch = scan
+                .receiver
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .unwrap();
+            paths.extend(batch.paths);
+            if batch.done {
+                break;
+            }
+        }
+        paths.sort();
+        assert_eq!(
+            paths,
+            vec![dir.0.join("paper.PDF"), dir.0.join("papers/nested.pdf")]
+        );
     }
 }

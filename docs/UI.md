@@ -45,7 +45,9 @@ bottom bar to keep the actual document and highlighted matches visible.
 - `state`: transactional SQLite history, positions and global bookmarks.
 - `pdf`: a background worker owning PDFium; no PDF handles in the UI.
 - `picker`: the shared picker and cancellable directory discovery.
-- `app`: application state and composition of the native view.
+- `app`: application state, action dispatch and composition of the native view.
+- `app/view`: native panels, PDF canvas, highlights and selection geometry.
+- `app/tests`: input-driven application workflow regression tests.
 
 Rendering requests and responses carry document IDs. Searches also carry their
 own generation, so stale responses cannot overwrite the active document or

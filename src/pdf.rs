@@ -98,10 +98,11 @@ pub fn bind(path: Option<&Path>) -> Result<Pdfium> {
         "libpdfium.so"
     };
     if let Ok(exe) = std::env::current_exe()
-        && let Some(dir) = exe.parent() {
-            paths.push(dir.join(name));
-            paths.push(dir.join("../Frameworks").join(name));
-        }
+        && let Some(dir) = exe.parent()
+    {
+        paths.push(dir.join(name));
+        paths.push(dir.join("../Frameworks").join(name));
+    }
     paths.push(
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("vendor/pdfium/lib")
@@ -109,12 +110,23 @@ pub fn bind(path: Option<&Path>) -> Result<Pdfium> {
     );
     for path in paths {
         if path.exists() {
-            return Ok(Pdfium::new(Pdfium::bind_to_library(&path).with_context(
-                || format!("Cannot load PDFium from {}", path.display()),
-            )?));
+            return initialized_pdfium(Pdfium::bind_to_library(&path))
+                .with_context(|| format!("Cannot load PDFium from {}", path.display()));
         }
     }
-    Ok(Pdfium::new(Pdfium::bind_to_system_library().context("PDFium is missing. Run sh scripts/fetch-pdfium.sh or set PDVIM_PDFIUM to the shared library path")?))
+    initialized_pdfium(Pdfium::bind_to_system_library()).context("PDFium is missing. Run sh scripts/fetch-pdfium.sh or set PDVIM_PDFIUM to the shared library path")
+}
+
+fn initialized_pdfium(
+    bindings: std::result::Result<Box<dyn PdfiumLibraryBindings>, PdfiumError>,
+) -> Result<Pdfium> {
+    match bindings {
+        Ok(bindings) => Ok(Pdfium::new(bindings)),
+        // pdfium-render owns a process-wide OnceLock. Default reuses that binding
+        // without initializing PDFium a second time.
+        Err(PdfiumError::PdfiumLibraryBindingsAlreadyInitialized) => Ok(Pdfium::default()),
+        Err(error) => Err(error.into()),
+    }
 }
 
 impl Drop for Worker {
@@ -336,23 +348,24 @@ fn collect_toc(
         });
         if let Some(dest) = destination
             && let Ok(index) = dest.page_index()
-                && let Some(size) = sizes.get(index as usize) {
-                    let y = match dest.view_settings().ok() {
-                        Some(PdfDestinationViewSettings::SpecificCoordinatesAndZoom(_, y, _))
-                        | Some(PdfDestinationViewSettings::FitPageHorizontallyToWindow(y)) => {
-                            y.map(|p| p.value)
-                        }
-                        _ => None,
-                    };
-                    result.push(TocEntry {
-                        title: bookmark.title().unwrap_or_else(|| "Untitled".into()),
-                        page: index as usize,
-                        fraction: y
-                            .map(|y| (1.0 - y / size.height).clamp(0.0, 1.0))
-                            .unwrap_or(0.0),
-                        depth,
-                    });
+            && let Some(size) = sizes.get(index as usize)
+        {
+            let y = match dest.view_settings().ok() {
+                Some(PdfDestinationViewSettings::SpecificCoordinatesAndZoom(_, y, _))
+                | Some(PdfDestinationViewSettings::FitPageHorizontallyToWindow(y)) => {
+                    y.map(|p| p.value)
                 }
+                _ => None,
+            };
+            result.push(TocEntry {
+                title: bookmark.title().unwrap_or_else(|| "Untitled".into()),
+                page: index as usize,
+                fraction: y
+                    .map(|y| (1.0 - y / size.height).clamp(0.0, 1.0))
+                    .unwrap_or(0.0),
+                depth,
+            });
+        }
         if let Some(child) = bookmark.iter_direct_children().next() {
             collect_toc(child, depth + 1, sizes, result);
         }
@@ -448,6 +461,7 @@ mod tests {
         let dir = crate::test_support::TestDir::new();
         let path = dir.pdf("fixture.pdf");
         let engine = bind(None).unwrap();
+        let _shared_engine = bind(None).expect("reuse the process-wide PDFium binding");
         let doc = engine.load_pdf_from_file(&path, None).unwrap();
         let meta = metadata(&doc).unwrap();
         assert_eq!(meta.sizes.len(), 3);

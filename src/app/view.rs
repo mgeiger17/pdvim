@@ -1,0 +1,601 @@
+use super::*;
+
+impl Pdvim {
+    pub(super) fn toolbar(&mut self, ctx: &egui::Context) {
+        let mut action = None;
+        egui::TopBottomPanel::top("toolbar")
+            .exact_height((self.config.appearance.font_size + 24.0).max(38.0))
+            .show(ctx, |ui| {
+                ui.horizontal_centered(|ui| {
+                    ui.label(
+                        egui::RichText::new("PDVIM")
+                            .color(color(&self.config.appearance.accent).unwrap()),
+                    );
+                    ui.separator();
+                    for (icon, a) in [
+                        (icons::FOLDER_OPEN, Action::OpenFile),
+                        (icons::CLOCK_COUNTER_CLOCKWISE, Action::RecentFiles),
+                        (icons::MAGNIFYING_GLASS, Action::SearchForward),
+                        (icons::LIST, Action::TableOfContents),
+                        (icons::BOOKMARK_SIMPLE, Action::ListBookmarks),
+                    ] {
+                        if tool(ui, icon, a.title(), &self.config.shortcuts(a)) {
+                            action = Some(a);
+                        }
+                    }
+                    if ctx.content_rect().width() > 650.0 {
+                        ui.separator();
+                        for (icon, a) in [
+                            (icons::MINUS, Action::ZoomOut),
+                            (icons::PLUS, Action::ZoomIn),
+                            (icons::ARROWS_HORIZONTAL, Action::FitWidth),
+                            (icons::ARROWS_VERTICAL, Action::FitHeight),
+                            (icons::ARROW_CLOCKWISE, Action::RotateClockwise),
+                        ] {
+                            if tool(ui, icon, a.title(), &self.config.shortcuts(a)) {
+                                action = Some(a);
+                            }
+                        }
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if tool(
+                            ui,
+                            icons::DOTS_THREE,
+                            "Commands",
+                            &self.config.shortcuts(Action::CommandPalette),
+                        ) {
+                            action = Some(Action::CommandPalette);
+                        }
+                        if tool(
+                            ui,
+                            icons::PLUS_SQUARE,
+                            "New Window",
+                            &self.config.shortcuts(Action::NewWindow),
+                        ) {
+                            action = Some(Action::NewWindow);
+                        }
+                    });
+                });
+            });
+        if let Some(action) = action {
+            self.act(action, ctx);
+        }
+    }
+    pub(super) fn status(&mut self, ctx: &egui::Context) {
+        egui::TopBottomPanel::bottom("status")
+            .exact_height((self.config.appearance.font_size + 14.0).max(28.0))
+            .show(ctx, |ui| {
+                ui.horizontal_centered(|ui| {
+                    let page = if self.sizes.is_empty() {
+                        0
+                    } else {
+                        self.layout()
+                            .most_visible(self.scroll.y, self.viewport.height())
+                            + 1
+                    };
+                    ui.label(
+                        egui::RichText::new(format!("page {page}/{}", self.sizes.len()))
+                            .color(color(&self.config.appearance.accent).unwrap()),
+                    );
+                    ui.separator();
+                    let right = format!(
+                        "{}  {:.0}%  {}",
+                        if self.searching {
+                            "searching".into()
+                        } else if !self.matches.is_empty() {
+                            format!(
+                                "{}/{}",
+                                self.current_match.map(|i| i + 1).unwrap_or(0),
+                                self.matches.len()
+                            )
+                        } else {
+                            String::new()
+                        },
+                        self.zoom * 100.0,
+                        self.sequence.pending.join(" ")
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(right);
+                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                            let text = self
+                                .message
+                                .as_ref()
+                                .filter(|(_, t)| t.elapsed() < Duration::from_secs(12))
+                                .map(|(s, _)| s.as_str())
+                                .unwrap_or(&self.title);
+                            ui.add(egui::Label::new(text).truncate())
+                                .on_hover_text(text);
+                        });
+                    });
+                });
+            });
+    }
+    pub(super) fn search_ui(&mut self, ctx: &egui::Context) {
+        if self.search_bar.is_none() {
+            return;
+        }
+        let mut finish = false;
+        let mut cancel = false;
+        for event in ctx.input(|i| i.events.clone()) {
+            if let Some(token) = input::token(&event) {
+                if self.config.picker_keys["accept"].contains(&token) {
+                    finish = true;
+                }
+                if self.config.picker_keys["cancel"].contains(&token) {
+                    cancel = true;
+                }
+            }
+        }
+        egui::TopBottomPanel::bottom("search")
+            .exact_height((self.config.appearance.font_size + 22.0).max(36.0))
+            .show(ctx, |ui| {
+                let bar = self.search_bar.as_mut().unwrap();
+                ui.horizontal_centered(|ui| {
+                    ui.label(if bar.direction > 0 { "/" } else { "?" });
+                    let response = ui.add(
+                        egui::TextEdit::singleline(&mut bar.query)
+                            .desired_width((ui.available_width() - 40.0).max(20.0))
+                            .font(egui::TextStyle::Monospace),
+                    );
+                    if bar.focus {
+                        response.request_focus();
+                        bar.focus = false;
+                    }
+                    if tool(ui, icons::X, "Close Search", "") {
+                        cancel = true;
+                    }
+                });
+            });
+        if cancel {
+            self.search_bar = None;
+        } else if finish {
+            let bar = self.search_bar.take().unwrap();
+            self.start_search(bar.query, bar.direction);
+        }
+    }
+    pub(super) fn picker_ui(&mut self, ctx: &egui::Context) {
+        let Some(picker) = &mut self.picker else {
+            return;
+        };
+        let kind = picker.kind;
+        let parent = picker
+            .directory
+            .as_ref()
+            .and_then(|p| p.parent())
+            .map(Path::to_path_buf);
+        let outcome = picker.show(ctx, &self.config);
+        match outcome {
+            Some(Outcome::Cancel) => self.picker = None,
+            Some(Outcome::Parent) => {
+                if let Some(parent) = parent {
+                    match Picker::explorer(&parent) {
+                        Ok(p) => self.picker = Some(p),
+                        Err(e) => self.notify(format!("{e}")),
+                    }
+                }
+            }
+            Some(Outcome::Character(key)) => self.bookmark_character(key, kind, ctx),
+            Some(Outcome::Selected(target)) => match target {
+                Target::Command(action) => {
+                    self.picker = None;
+                    self.act(action, ctx);
+                }
+                Target::File(path) => self.open(path, None, ctx),
+                Target::Directory(path) => match Picker::explorer(&path) {
+                    Ok(p) => self.picker = Some(p),
+                    Err(e) => self.notify(format!("{e}")),
+                },
+                Target::Toc { page, fraction } => {
+                    self.scroll.y = self.layout().offset(page, fraction);
+                    self.picker = None;
+                }
+                Target::Bookmark(b) => {
+                    if kind == Kind::DeleteBookmark || kind == Kind::SetBookmark {
+                        self.bookmark_character(b.key, kind, ctx);
+                    } else {
+                        self.open(b.path, Some(b.position), ctx);
+                    }
+                }
+            },
+            None => {}
+        }
+    }
+    pub(super) fn document_ui(&mut self, ctx: &egui::Context) {
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE.fill(color(&self.config.appearance.background).unwrap()))
+            .show(ctx, |ui| {
+                let resized = self.viewport.size() != ui.max_rect().size();
+                self.viewport = ui.max_rect();
+                if self.sizes.is_empty() {
+                    ui.centered_and_justified(|ui| {
+                        ui.label(if self.loading {
+                            "Loading PDF..."
+                        } else {
+                            self.message
+                                .as_ref()
+                                .map(|(message, _)| message.as_str())
+                                .unwrap_or(&self.title)
+                        });
+                    });
+                    return;
+                }
+                if let Some(p) = self.restore.take() {
+                    self.zoom = p.zoom;
+                    self.rotation = p.rotation;
+                    self.scroll.x = p.horizontal;
+                    self.scroll.y = self.layout().offset(p.page, p.fraction);
+                }
+                if self.initial_fit {
+                    self.fit(true, true);
+                    self.initial_fit = false;
+                } else if resized && let Some(width) = self.fit_mode {
+                    self.fit(width, false);
+                }
+                let active = self.picker.is_none() && self.search_bar.is_none();
+                let response = ui.interact(
+                    self.viewport,
+                    ui.id().with("pdf-canvas"),
+                    if active {
+                        egui::Sense::click_and_drag()
+                    } else {
+                        egui::Sense::hover()
+                    },
+                );
+                if active && response.hovered() {
+                    let delta = ctx.input(|i| i.smooth_scroll_delta);
+                    if ctx.input(|i| i.modifiers.ctrl || i.modifiers.command) {
+                        if delta.y != 0.0 {
+                            self.set_zoom(self.zoom * (delta.y * 0.005).exp());
+                        }
+                    } else {
+                        self.scroll -= delta;
+                    }
+                    let zoom = ctx.input(|i| i.zoom_delta());
+                    if (zoom - 1.0).abs() > 0.001 {
+                        self.set_zoom(self.zoom * zoom);
+                    }
+                }
+                let layout = self.layout();
+                self.scroll.x = self
+                    .scroll
+                    .x
+                    .clamp(0.0, (layout.width - self.viewport.width()).max(0.0));
+                // Allow the last page's relative position to be restored, even if it leaves blank space below.
+                let max_y = layout
+                    .pages
+                    .last()
+                    .map(|p| p.top() + p.height() - 1.0)
+                    .unwrap_or(0.0)
+                    .max(0.0);
+                self.scroll.y = self.scroll.y.clamp(0.0, max_y);
+                let shift = self.viewport.min.to_vec2() - self.scroll;
+                let painter = ui.painter().with_clip_rect(self.viewport);
+                let mut visible = Vec::new();
+                for (index, page) in layout.pages.iter().enumerate() {
+                    let rect = page.translate(shift);
+                    if rect.bottom() < self.viewport.top() || rect.top() > self.viewport.bottom() {
+                        continue;
+                    }
+                    visible.push((index, rect));
+                    painter.rect_filled(rect, 0.0, Color32::WHITE);
+                    if index + 1 < layout.pages.len() {
+                        let gap = Rect::from_min_size(
+                            pos2(rect.left(), rect.bottom()),
+                            vec2(rect.width(), self.config.appearance.page_gap),
+                        );
+                        painter.rect_filled(
+                            gap,
+                            0.0,
+                            color(&self.config.appearance.page_gap_color).unwrap(),
+                        );
+                    }
+                    let size = self.sizes[index];
+                    let scale = self.zoom * ctx.pixels_per_point();
+                    let raw_width = (size.width * scale).ceil();
+                    let pixel_limit = (self.config.rendering.max_page_pixels as f32 * size.width
+                        / size.height)
+                        .sqrt();
+                    let texture_limit = ctx.input(|i| i.max_texture_side).min(16384) as f32;
+                    let width = raw_width
+                        .min(pixel_limit)
+                        .min(texture_limit)
+                        .min(texture_limit * size.width / size.height)
+                        .max(1.0) as i32;
+                    let key = RenderKey {
+                        document: self.doc_id,
+                        page: index,
+                        width,
+                    };
+                    if !self.textures.contains_key(&key)
+                        && !self.requested.contains(&key)
+                        && !self.failed_renders.contains(&key)
+                        && self.requested.len() < 4
+                    {
+                        self.requested.insert(key);
+                        let _ = self.worker.sender.send(Request::Render(key));
+                    }
+                    let fallback = if self.textures.contains_key(&key) {
+                        Some(key)
+                    } else {
+                        self.textures
+                            .keys()
+                            .filter(|k| k.page == index)
+                            .min_by_key(|k| (k.width - width).abs())
+                            .copied()
+                    };
+                    if let Some(cached) = fallback.and_then(|k| self.textures.get_mut(&k)) {
+                        cached.touched = self.frame;
+                        paint_page(&painter, rect, cached.texture.id(), self.rotation);
+                    } else {
+                        painter.text(
+                            rect.center(),
+                            egui::Align2::CENTER_CENTER,
+                            if self.failed_renders.contains(&key) {
+                                "Page rendering failed"
+                            } else {
+                                "Rendering..."
+                            },
+                            egui::FontId::monospace(14.0),
+                            Color32::DARK_GRAY,
+                        );
+                    }
+                    if !self.text.contains_key(&index) && self.text_requested.insert(index) {
+                        let _ = self.worker.sender.send(Request::Text {
+                            id: self.doc_id,
+                            page: index,
+                        });
+                    }
+                    for (match_index, found) in self
+                        .matches
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, m)| m.page == index)
+                    {
+                        for bounds in &found.rects {
+                            painter.rect_filled(
+                                geometry::screen_rect(*bounds, rect, self.rotation),
+                                0.0,
+                                if self.current_match == Some(match_index) {
+                                    Color32::from_rgba_unmultiplied(220, 145, 45, 125)
+                                } else {
+                                    Color32::from_rgba_unmultiplied(240, 215, 80, 85)
+                                },
+                            );
+                        }
+                    }
+                    if let Some((a, b)) = self.selection {
+                        let (a, b) = if a <= b { (a, b) } else { (b, a) };
+                        if index >= a.page
+                            && index <= b.page
+                            && let Some(glyphs) = self.text.get(&index)
+                        {
+                            for (i, glyph) in glyphs.iter().enumerate() {
+                                if (TextPoint {
+                                    page: index,
+                                    index: i,
+                                }) >= a
+                                    && (TextPoint {
+                                        page: index,
+                                        index: i,
+                                    }) <= b
+                                    && glyph.rect.is_positive()
+                                {
+                                    painter.rect_filled(
+                                        geometry::screen_rect(glyph.rect, rect, self.rotation),
+                                        0.0,
+                                        Color32::from_rgba_unmultiplied(65, 140, 180, 90),
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+                if active {
+                    if let Some(pointer) = response.interact_pointer_pos() {
+                        if response.drag_started_by(egui::PointerButton::Primary) {
+                            let origin = ctx.input(|i| i.pointer.press_origin()).unwrap_or(pointer);
+                            if let Some(point) = self.text_point(origin, &visible) {
+                                self.selection = Some((point, point));
+                            }
+                        }
+                        if response.dragged_by(egui::PointerButton::Primary) {
+                            if let Some(point) = self.text_point(pointer, &visible)
+                                && let Some((_, end)) = &mut self.selection
+                            {
+                                *end = point;
+                            }
+                            if pointer.y < self.viewport.top() + 18.0 {
+                                self.scroll.y -= 12.0;
+                                ctx.request_repaint();
+                            }
+                            if pointer.y > self.viewport.bottom() - 18.0 {
+                                self.scroll.y += 12.0;
+                                ctx.request_repaint();
+                            }
+                        }
+                        if response.clicked_by(egui::PointerButton::Primary) {
+                            self.selection = None;
+                        }
+                    }
+                    if response.dragged_by(egui::PointerButton::Middle) {
+                        self.scroll -= ctx.input(|i| i.pointer.delta());
+                    }
+                    response.context_menu(|ui| {
+                        for action in [
+                            Action::CopySelection,
+                            Action::SearchForward,
+                            Action::FitWidth,
+                            Action::FitHeight,
+                            Action::RotateClockwise,
+                            Action::SetBookmark,
+                            Action::TableOfContents,
+                            Action::OpenFile,
+                        ] {
+                            if ui.button(action.title()).clicked() {
+                                self.act(action, ctx);
+                                ui.close();
+                            }
+                        }
+                    });
+                    self.scrollbar(ui, &layout);
+                }
+                if let Some((a, b)) = self.selection {
+                    for page in a.page.min(b.page)..=a.page.max(b.page) {
+                        if !self.text.contains_key(&page) && self.text_requested.insert(page) {
+                            let _ = self.worker.sender.send(Request::Text {
+                                id: self.doc_id,
+                                page,
+                            });
+                        }
+                    }
+                }
+                self.trim_cache();
+            });
+    }
+    pub(super) fn text_point(&self, pointer: Pos2, visible: &[(usize, Rect)]) -> Option<TextPoint> {
+        let (page, rect) = visible.iter().min_by(|(_, a), (_, b)| {
+            a.distance_to_pos(pointer)
+                .total_cmp(&b.distance_to_pos(pointer))
+        })?;
+        let p = geometry::unrotate(
+            ((pointer - rect.min) / rect.size()).to_pos2(),
+            self.rotation,
+        );
+        let glyphs = self.text.get(page)?;
+        let index = glyphs
+            .iter()
+            .enumerate()
+            .filter(|(_, g)| g.rect.is_positive() && !g.text.trim().is_empty())
+            .min_by(|(_, a), (_, b)| {
+                a.rect
+                    .distance_to_pos(p)
+                    .total_cmp(&b.rect.distance_to_pos(p))
+            })?
+            .0;
+        Some(TextPoint { page: *page, index })
+    }
+    pub(super) fn scrollbar(&mut self, ui: &mut egui::Ui, layout: &Layout) {
+        if layout.height <= self.viewport.height() {
+            return;
+        }
+        let track = Rect::from_min_size(
+            pos2(self.viewport.right() - 10.0, self.viewport.top()),
+            vec2(10.0, self.viewport.height()),
+        );
+        let height = (self.viewport.height() / layout.height * track.height()).max(24.0);
+        let max = layout
+            .pages
+            .last()
+            .map(|p| p.bottom() - 1.0)
+            .unwrap_or(1.0)
+            .max(1.0);
+        let top = self.scroll.y / max * (track.height() - height);
+        let thumb = Rect::from_min_size(track.min + vec2(2.0, top), vec2(6.0, height));
+        let response = ui.interact(
+            track,
+            ui.id().with("vertical-scrollbar"),
+            egui::Sense::click_and_drag(),
+        );
+        ui.painter().rect_filled(
+            thumb,
+            0.0,
+            Color32::from_gray(if response.hovered() { 145 } else { 85 }),
+        );
+        if (response.clicked() || response.dragged())
+            && let Some(pos) = response.interact_pointer_pos()
+        {
+            self.scroll.y = ((pos.y - track.top() - height * 0.5) / (track.height() - height))
+                .clamp(0.0, 1.0)
+                * max;
+        }
+    }
+    pub(super) fn trim_cache(&mut self) {
+        let limit = self.config.rendering.cache_mb * 1024 * 1024;
+        let mut bytes = self.textures.values().map(|c| c.bytes).sum::<usize>();
+        while bytes > limit && self.textures.len() > 1 {
+            let oldest = self
+                .textures
+                .iter()
+                .filter(|(_, v)| v.touched != self.frame)
+                .min_by_key(|(_, v)| v.touched)
+                .map(|(k, _)| *k);
+            let Some(key) = oldest else {
+                break;
+            };
+            bytes -= self.textures.remove(&key).unwrap().bytes;
+        }
+    }
+    pub(super) fn screenshot(&mut self, ctx: &egui::Context) {
+        if self.launch.screenshot.is_none() {
+            return;
+        }
+        for event in ctx.input(|i| i.events.clone()) {
+            if let Event::Screenshot { image, .. } = event {
+                let path = self.launch.screenshot.as_ref().unwrap();
+                let rgba = image
+                    .pixels
+                    .iter()
+                    .flat_map(|c| c.to_array())
+                    .collect::<Vec<_>>();
+                if let Err(e) = image::save_buffer(
+                    path,
+                    &rgba,
+                    image.width() as u32,
+                    image.height() as u32,
+                    image::ColorType::Rgba8,
+                ) {
+                    eprintln!("Screenshot failed: {e}");
+                } else {
+                    println!("Screenshot: {}", path.display());
+                }
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        }
+        if !self.screenshot_requested
+            && !self.loading
+            && self.frame > 10
+            && self.started.elapsed() >= Duration::from_millis(750)
+            && (self.sizes.is_empty() || !self.textures.is_empty())
+            && self.requested.is_empty()
+        {
+            self.screenshot_requested = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
+        }
+        if self.started.elapsed() > Duration::from_secs(40) {
+            eprintln!("Screenshot timed out");
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+        ctx.request_repaint_after(Duration::from_millis(40));
+    }
+}
+
+fn tool(ui: &mut egui::Ui, icon: &str, title: &str, shortcut: &str) -> bool {
+    ui.add_sized(
+        [26.0, 26.0],
+        egui::Button::new(egui::RichText::new(icon).size(18.0)).frame(false),
+    )
+    .on_hover_text(if shortcut.is_empty() {
+        title.to_owned()
+    } else {
+        format!("{title}  {shortcut}")
+    })
+    .clicked()
+}
+fn paint_page(painter: &egui::Painter, rect: Rect, texture: egui::TextureId, rotation: u8) {
+    let mut mesh = egui::Mesh::with_texture(texture);
+    for p in [
+        rect.left_top(),
+        rect.right_top(),
+        rect.right_bottom(),
+        rect.left_bottom(),
+    ] {
+        let uv = geometry::unrotate(((p - rect.min) / rect.size()).to_pos2(), rotation);
+        mesh.vertices.push(egui::epaint::Vertex {
+            pos: p,
+            uv,
+            color: Color32::WHITE,
+        });
+    }
+    mesh.indices.extend_from_slice(&[0, 1, 2, 0, 2, 3]);
+    painter.add(egui::Shape::mesh(mesh));
+}
