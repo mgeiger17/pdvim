@@ -1,0 +1,62 @@
+use serde::{Deserialize, Serialize};
+
+macro_rules! actions {
+    ($($variant:ident => ($id:literal, $name:literal)),+ $(,)?) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        pub enum Action { $($variant),+ }
+        impl Action {
+            pub const ALL: &'static [Self] = &[$(Self::$variant),+];
+            pub fn id(self) -> &'static str { match self { $(Self::$variant => $id),+ } }
+            pub fn title(self) -> &'static str { match self { $(Self::$variant => $name),+ } }
+            pub fn from_id(id: &str) -> Option<Self> {
+                Self::ALL.iter().copied().find(|a| a.id() == id)
+            }
+        }
+    }
+}
+
+actions! {
+    ScrollLeft => ("scroll_left", "Scroll Left"),
+    ScrollDown => ("scroll_down", "Scroll Down"),
+    ScrollUp => ("scroll_up", "Scroll Up"),
+    ScrollRight => ("scroll_right", "Scroll Right"),
+    NextPage => ("next_page", "Next Page - Preserve Position"),
+    PreviousPage => ("previous_page", "Previous Page - Preserve Position"),
+    SearchForward => ("search_forward", "Search Forward"),
+    SearchBackward => ("search_backward", "Search Backward"),
+    NextMatch => ("next_match", "Next Search Match"),
+    PreviousMatch => ("previous_match", "Previous Search Match"),
+    CopySelection => ("copy_selection", "Copy Selected Text"),
+    ZoomIn => ("zoom_in", "Zoom In"),
+    ZoomOut => ("zoom_out", "Zoom Out"),
+    FitWidth => ("fit_width", "Fit Page Width"),
+    FitHeight => ("fit_height", "Fit Page Height"),
+    AlignPage => ("align_page", "Align Current Page and Fit Height"),
+    CommandPalette => ("command_palette", "Open Command Palette"),
+    OpenFile => ("open_file", "Open File Explorer"),
+    RecentFiles => ("recent_files", "Open Recent File"),
+    FindPdf => ("find_pdf", "Find PDF in Home Directory"),
+    NewWindow => ("new_window", "New Window with File Search"),
+    FirstPage => ("first_page", "Go to Document Start"),
+    LastPage => ("last_page", "Go to Document End"),
+    SetBookmark => ("set_bookmark", "Set Global Bookmark"),
+    GotoBookmark => ("goto_bookmark", "Go to Global Bookmark"),
+    ListBookmarks => ("list_bookmarks", "List Global Bookmarks"),
+    DeleteBookmark => ("delete_bookmark", "Delete Global Bookmark"),
+    PreviousFile => ("previous_file", "Switch to Previous File"),
+    TableOfContents => ("table_of_contents", "Open Table of Contents"),
+    RotateClockwise => ("rotate_clockwise", "Rotate Document Clockwise"),
+    RotateCounterclockwise => ("rotate_counterclockwise", "Rotate Document Counterclockwise"),
+    CloseWindow => ("close_window", "Close Window"),
+    Cancel => ("cancel", "Cancel or Clear Selection"),
+}
+
+impl Action {
+    pub fn is_scroll(self) -> bool {
+        matches!(
+            self,
+            Self::ScrollLeft | Self::ScrollDown | Self::ScrollUp | Self::ScrollRight
+        )
+    }
+}

@@ -1,0 +1,219 @@
+use crate::commands::Action;
+use anyhow::{Context, Result, bail};
+use eframe::egui::Color32;
+use serde::Deserialize;
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
+
+pub const DEFAULT_CONFIG: &str = include_str!("../config/default.toml");
+
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Config {
+    pub appearance: Appearance,
+    pub navigation: Navigation,
+    pub rendering: Rendering,
+    pub files: Files,
+    pub keys: BTreeMap<String, Vec<String>>,
+    pub picker_keys: BTreeMap<String, Vec<String>>,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Appearance {
+    pub background: String,
+    pub page_gap_color: String,
+    pub page_gap: f32,
+    pub foreground: String,
+    pub muted: String,
+    pub accent: String,
+    pub selection: String,
+    pub font_size: f32,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Navigation {
+    pub step: f32,
+    pub scroll_speed: f32,
+    pub hold_delay_ms: u64,
+    pub sequence_timeout_ms: u64,
+    pub zoom_factor: f32,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rendering {
+    pub cache_mb: usize,
+    pub max_page_pixels: u64,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Files {
+    pub search_root: String,
+    pub include_hidden: bool,
+    pub exclude_dirs: Vec<String>,
+}
+
+pub fn color(s: &str) -> Result<Color32> {
+    if s.len() != 7 || !s.starts_with('#') {
+        bail!("Expected color #RRGGBB, got {s}");
+    }
+    let rgb = u32::from_str_radix(&s[1..], 16).context("Invalid color")?;
+    Ok(Color32::from_rgb(
+        (rgb >> 16) as u8,
+        (rgb >> 8) as u8,
+        rgb as u8,
+    ))
+}
+
+impl Config {
+    pub fn load(path: &Path) -> Result<Self> {
+        let mut value: toml::Value = toml::from_str(DEFAULT_CONFIG)?;
+        if path.exists() {
+            let user = toml::from_str(&std::fs::read_to_string(path)?)
+                .with_context(|| format!("Invalid TOML in {}", path.display()))?;
+            merge(&mut value, user);
+        } else {
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            std::fs::write(path, DEFAULT_CONFIG)?;
+        }
+        let config: Self = value.try_into()?;
+        config.validate()?;
+        Ok(config)
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        let a = &self.appearance;
+        for c in [
+            &a.background,
+            &a.page_gap_color,
+            &a.foreground,
+            &a.muted,
+            &a.accent,
+            &a.selection,
+        ] {
+            color(c)?;
+        }
+        if !a.page_gap.is_finite() || !(0.0..=200.0).contains(&a.page_gap) {
+            bail!("page_gap must be 0..200");
+        }
+        if !a.font_size.is_finite() || !(10.0..=32.0).contains(&a.font_size) {
+            bail!("font_size must be 10..32");
+        }
+        let n = &self.navigation;
+        if !n.zoom_factor.is_finite() || !(1.01..=2.0).contains(&n.zoom_factor) {
+            bail!("zoom_factor must be 1.01..2");
+        }
+        if !n.step.is_finite()
+            || !(1.0..=1000.0).contains(&n.step)
+            || !n.scroll_speed.is_finite()
+            || !(1.0..=10000.0).contains(&n.scroll_speed)
+        {
+            bail!("Invalid navigation speed");
+        }
+        if !(16..=4096).contains(&self.rendering.cache_mb)
+            || !(1_000_000..=100_000_000).contains(&self.rendering.max_page_pixels)
+        {
+            bail!("Invalid rendering memory limit");
+        }
+        for key in self.keys.keys() {
+            if Action::from_id(key).is_none() {
+                bail!("Unknown command: {key}");
+            }
+        }
+        for key in self.picker_keys.keys() {
+            if !["next", "previous", "accept", "cancel", "parent_directory"].contains(&key.as_str())
+            {
+                bail!("Unknown picker command: {key}");
+            }
+        }
+        crate::input::Bindings::new(&self.keys)?;
+        crate::input::validate_picker(&self.picker_keys)?;
+        Ok(())
+    }
+
+    pub fn shortcuts(&self, action: Action) -> String {
+        self.keys
+            .get(action.id())
+            .map(|v| v.join(", "))
+            .unwrap_or_default()
+    }
+}
+
+fn merge(base: &mut toml::Value, user: toml::Value) {
+    if let (Some(base), Some(user)) = (base.as_table_mut(), user.as_table()) {
+        for (k, v) in user {
+            if let Some(existing) = base.get_mut(k) {
+                merge(existing, v.clone());
+            } else {
+                base.insert(k.clone(), v.clone());
+            }
+        }
+    } else {
+        *base = user;
+    }
+}
+
+pub fn home() -> PathBuf {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+pub fn expand_home(path: &str) -> PathBuf {
+    if path == "~" {
+        home()
+    } else if let Some(tail) = path.strip_prefix("~/") {
+        home().join(tail)
+    } else {
+        PathBuf::from(path)
+    }
+}
+pub fn config_path() -> PathBuf {
+    std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home().join(".config"))
+        .join("pdvim/config.toml")
+}
+pub fn data_dir() -> PathBuf {
+    std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home().join(".local/share"))
+        .join("pdvim")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn defaults_are_valid() {
+        toml::from_str::<Config>(DEFAULT_CONFIG)
+            .unwrap()
+            .validate()
+            .unwrap();
+    }
+    #[test]
+    fn colors_are_strict() {
+        assert!(color("#000000").is_ok());
+        assert!(color("red").is_err());
+        assert!(color("#zzzzzz").is_err());
+    }
+    #[test]
+    fn partial_config_keeps_defaults() {
+        let mut base: toml::Value = toml::from_str(DEFAULT_CONFIG).unwrap();
+        merge(
+            &mut base,
+            toml::from_str("[appearance]\npage_gap = 17.0\n[keys]\nzoom_in = []").unwrap(),
+        );
+        let c: Config = base.try_into().unwrap();
+        c.validate().unwrap();
+        assert_eq!(c.appearance.page_gap, 17.0);
+        assert!(c.keys["zoom_in"].is_empty());
+        assert_eq!(c.keys["zoom_out"], ["-"]);
+    }
+}

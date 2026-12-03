@@ -1,0 +1,71 @@
+[appearance]
+background = "#181818"
+page_gap_color = "#b8b8b8"
+page_gap = 10.0
+foreground = "#dddddd"
+muted = "#929292"
+accent = "#83c5be"
+selection = "#344c4a"
+font_size = 14.0
+
+[navigation]
+step = 48.0
+scroll_speed = 950.0
+hold_delay_ms = 180
+sequence_timeout_ms = 1000
+zoom_factor = 1.15
+
+[rendering]
+cache_mb = 256
+max_page_pixels = 32000000
+
+[files]
+search_root = "~"
+include_hidden = false
+exclude_dirs = [".git", "node_modules", "target", ".cache", ".local/share/Trash"]
+
+# Keys name logical characters, so +, _, | and : work on non-US layouts too.
+# Spaces separate sequences. Special keys use <...> notation.
+# An empty array disables a binding. Prefix conflicts are rejected on startup.
+[keys]
+scroll_left = ["h"]
+scroll_down = ["j"]
+scroll_up = ["k"]
+scroll_right = ["l"]
+next_page = ["<C-d>"]
+previous_page = ["<C-u>"]
+search_forward = ["/"]
+search_backward = ["?"]
+next_match = ["n"]
+previous_match = ["N"]
+copy_selection = ["y"]
+zoom_in = ["+"]
+zoom_out = ["-"]
+fit_width = ["_"]
+fit_height = ["|"]
+align_page = ["z"]
+command_palette = [":"]
+open_file = ["o"]
+recent_files = ["O"]
+find_pdf = ["<C-o>"]
+new_window = ["t"]
+first_page = ["g g"]
+last_page = ["G"]
+set_bookmark = ["m"]
+goto_bookmark = ["`"]
+list_bookmarks = ["M"]
+delete_bookmark = ["d b"]
+previous_file = ["<Space> <Tab>"]
+table_of_contents = ["<Space> t"]
+rotate_clockwise = ["r"]
+rotate_counterclockwise = ["R"]
+close_window = ["<C-q>"]
+cancel = ["<Esc>"]
+
+[picker_keys]
+next = ["<Down>", "<C-j>", "<C-n>"]
+previous = ["<Up>", "<C-k>", "<C-p>"]
+accept = ["<Enter>"]
+cancel = ["<Esc>"]
+parent_directory = ["<Alt-Up>"]
+

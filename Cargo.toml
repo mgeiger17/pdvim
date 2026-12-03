@@ -1,0 +1,24 @@
+[package]
+name = "pdvim"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "A keyboard-first, high-resolution PDF reader for macOS and Linux"
+license = "MIT"
+
+[dependencies]
+anyhow = "1"
+eframe = { version = "0.33.3", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
+egui-phosphor = "0.11"
+pdfium-render = { version = "=0.9.6", default-features = false, features = ["pdfium_8125", "thread_safe"] }
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+rusqlite = { version = "0.32", features = ["bundled"] }
+fuzzy-matcher = "0.3.7"
+walkdir = "2"
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[profile.release]
+lto = "thin"
+strip = true
+
