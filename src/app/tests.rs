@@ -1,6 +1,7 @@
 use super::*;
 use crate::test_support::TestDir;
 mod live;
+mod rendering;
 
 fn frame(app: &mut Pdvim, ctx: &egui::Context, events: Vec<Event>, size: Vec2) -> egui::FullOutput {
     let raw = egui::RawInput {

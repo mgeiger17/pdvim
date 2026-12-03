@@ -347,7 +347,10 @@ impl Pdvim {
                     let bytes = rgba.len();
                     let image = egui::ColorImage::from_rgba_unmultiplied(size, &rgba);
                     let texture = ctx.load_texture(
-                        format!("pdf-{}-{}-{}", key.document, key.page, key.width),
+                        format!(
+                            "pdf-{}-{}-{}x{}",
+                            key.document, key.page, key.width, key.height
+                        ),
                         image,
                         egui::TextureOptions::LINEAR,
                     );

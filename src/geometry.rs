@@ -122,9 +122,109 @@ pub fn screen_rect(normalized: Rect, page: Rect, rotation: u8) -> Rect {
     )
 }
 
+pub fn pixel_aligned_page(rect: Rect, pixels_per_point: f32) -> Rect {
+    let origin = (rect.min.to_vec2() * pixels_per_point).round() / pixels_per_point;
+    // Round the size independently of the scroll offset to avoid requesting a
+    // different raster whenever scrolling moves an edge across a pixel boundary.
+    let size = (rect.size() * pixels_per_point)
+        .round()
+        .max(Vec2::splat(1.0))
+        / pixels_per_point;
+    Rect::from_min_size(origin.to_pos2(), size)
+}
+
+pub fn page_raster_size(
+    rect: Rect,
+    rotation: u8,
+    pixels_per_point: f32,
+    max_pixels: u64,
+    max_texture_side: usize,
+) -> [i32; 2] {
+    let mut size = (rect.size() * pixels_per_point)
+        .round()
+        .max(Vec2::splat(1.0));
+    if rotation % 2 == 1 {
+        size = vec2(size.y, size.x);
+    }
+    let width = f64::from(size.x);
+    let height = f64::from(size.y);
+    let side = max_texture_side.clamp(1, 16384) as f64;
+    let scale = 1.0_f64
+        .min(side / width)
+        .min(side / height)
+        .min((max_pixels.max(1) as f64 / (width * height)).sqrt());
+    let width = ((width * scale).floor().max(1.0) as u64).min(max_pixels.max(1));
+    let height = ((height * scale).floor().max(1.0) as u64).min(max_pixels.max(1) / width);
+    [width as i32, height as i32]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn native_rasters_map_one_texel_to_one_display_pixel() {
+        let page = Rect::from_min_size(pos2(17.13, -40.37), vec2(783.61, 1108.79));
+        for density in [1.0, 1.25, 1.5, 2.0] {
+            let aligned = pixel_aligned_page(page, density);
+            for coordinate in [aligned.min.x, aligned.min.y, aligned.max.x, aligned.max.y] {
+                assert!((coordinate * density - (coordinate * density).round()).abs() < 0.001);
+            }
+            for rotation in 0..4 {
+                let raster = page_raster_size(aligned, rotation, density, 32_000_000, 16384);
+                let displayed = if rotation % 2 == 0 {
+                    raster
+                } else {
+                    [raster[1], raster[0]]
+                };
+                assert!((displayed[0] as f32 - aligned.width() * density).abs() < 0.001);
+                assert!((displayed[1] as f32 - aligned.height() * density).abs() < 0.001);
+                // Pixel centers land at texture texel centers, not between samples.
+                let center = aligned.min + vec2(0.5, 0.5) / density;
+                let uv = (center - aligned.min) / aligned.size();
+                assert!((uv.x * displayed[0] as f32 - 0.5).abs() < 0.001);
+                assert!((uv.y * displayed[1] as f32 - 0.5).abs() < 0.001);
+            }
+        }
+    }
+
+    #[test]
+    fn fractional_scrolling_does_not_change_raster_dimensions() {
+        let page = Rect::from_min_size(pos2(17.13, 83.37), vec2(783.61, 1108.79));
+        let expected = page_raster_size(pixel_aligned_page(page, 2.0), 0, 2.0, 32_000_000, 16384);
+        for step in 0..100 {
+            let shifted = page.translate(vec2(-0.13, -0.17) * step as f32);
+            let raster =
+                page_raster_size(pixel_aligned_page(shifted, 2.0), 0, 2.0, 32_000_000, 16384);
+            assert_eq!(raster, expected);
+        }
+    }
+
+    #[test]
+    fn raster_sizes_respect_both_gpu_and_memory_limits() {
+        for size in [
+            vec2(600.0, 800.0),
+            vec2(80000.0, 120000.0),
+            vec2(1.0, 90000.0),
+        ] {
+            for max_pixels in [1, 1_000_000, 32_000_000] {
+                for max_side in [1024, 8192, 32768] {
+                    for rotation in 0..4 {
+                        let [width, height] = page_raster_size(
+                            Rect::from_min_size(Pos2::ZERO, size),
+                            rotation,
+                            2.0,
+                            max_pixels,
+                            max_side,
+                        );
+                        assert!(width > 0 && height > 0);
+                        assert!(width as usize <= max_side.min(16384));
+                        assert!(height as usize <= max_side.min(16384));
+                        assert!(width as u64 * height as u64 <= max_pixels);
+                    }
+                }
+            }
+        }
+    }
     #[test]
     fn page_gap_stays_constant_across_zoom_and_rotation() {
         for zoom in [0.5, 1.0, 2.0] {

@@ -275,7 +275,8 @@ impl Pdvim {
                 let painter = ui.painter().with_clip_rect(self.viewport);
                 let mut visible = Vec::new();
                 for (index, page) in layout.pages.iter().enumerate() {
-                    let rect = page.translate(shift);
+                    let rect =
+                        geometry::pixel_aligned_page(page.translate(shift), ctx.pixels_per_point());
                     if rect.bottom() < self.viewport.top() || rect.top() > self.viewport.bottom() {
                         continue;
                     }
@@ -292,22 +293,18 @@ impl Pdvim {
                             color(&self.config.appearance.page_gap_color).unwrap(),
                         );
                     }
-                    let size = self.sizes[index];
-                    let scale = self.zoom * ctx.pixels_per_point();
-                    let raw_width = (size.width * scale).ceil();
-                    let pixel_limit = (self.config.rendering.max_page_pixels as f32 * size.width
-                        / size.height)
-                        .sqrt();
-                    let texture_limit = ctx.input(|i| i.max_texture_side).min(16384) as f32;
-                    let width = raw_width
-                        .min(pixel_limit)
-                        .min(texture_limit)
-                        .min(texture_limit * size.width / size.height)
-                        .max(1.0) as i32;
+                    let [width, height] = geometry::page_raster_size(
+                        rect,
+                        self.rotation,
+                        ctx.pixels_per_point(),
+                        self.config.rendering.max_page_pixels,
+                        ctx.input(|i| i.max_texture_side),
+                    );
                     let key = RenderKey {
                         document: self.doc_id,
                         page: index,
                         width,
+                        height,
                     };
                     if !self.textures.contains_key(&key)
                         && !self.requested.contains(&key)
@@ -323,7 +320,7 @@ impl Pdvim {
                         self.textures
                             .keys()
                             .filter(|k| k.page == index)
-                            .min_by_key(|k| (k.width - width).abs())
+                            .min_by_key(|k| (k.width - width).abs() + (k.height - height).abs())
                             .copied()
                     };
                     if let Some(cached) = fallback.and_then(|k| self.textures.get_mut(&k)) {

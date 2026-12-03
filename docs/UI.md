@@ -14,6 +14,11 @@
   text available through tooltips where appropriate.
 - UI dimensions use logical pixels, following the operating system's HiDPI
   scale. PDF textures use physical pixels and are refreshed when scale changes.
+- Page origins and dimensions are aligned to the physical pixel grid. Cache keys
+  include both raster dimensions; uncapped final textures map one texel to one
+  display pixel, including quarter-turn rotations. Scroll offsets do not change
+  the requested raster size. Linear sampling remains available for temporary
+  scaled previews and rasters constrained by memory or GPU limits.
 
 ## The Picker
 

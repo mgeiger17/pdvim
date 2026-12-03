@@ -132,6 +132,13 @@ choosing one action. Printable bindings use logical characters, including on
 non-US keyboard layouts. UI spacing is in logical pixels; page textures are
 rendered at the display's physical pixel density.
 
+Page textures are rendered to the exact physical width and height of their
+pixel-aligned display rectangle. This avoids a second interpolation of already
+antialiased text at fractional zoom levels or scroll positions. PDF text/path
+antialiasing remains enabled. A temporary cached preview while zooming, or a
+page limited by the configured raster/GPU size, may still be scaled. Scanned
+PDFs also retain the resolution limits of their embedded images.
+
 `navigation.step` is the distance per `h/j/k/l` press in logical pixels;
 `scroll_speed` is the held-key speed in logical pixels per second. Existing
 configuration values override new defaults, including the previous 48-pixel

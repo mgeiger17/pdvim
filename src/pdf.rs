@@ -39,6 +39,7 @@ pub struct RenderKey {
     pub document: u64,
     pub page: usize,
     pub width: i32,
+    pub height: i32,
 }
 
 pub enum Request {
@@ -281,7 +282,7 @@ impl Worker {
                                     let page = doc.pages().get(key.page as i32)?;
                                     let bitmap = page.render_with_config(
                                         &PdfRenderConfig::new()
-                                            .set_target_width(key.width)
+                                            .set_target_size(key.width, key.height)
                                             .render_form_data(true),
                                     )?;
                                     Ok((
@@ -533,6 +534,63 @@ pub fn check(library: Option<&Path>, path: Option<&Path>) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn raster_cache_keys_include_both_dimensions() {
+        let first = RenderKey {
+            document: 1,
+            page: 0,
+            width: 1200,
+            height: 1697,
+        };
+        let second = RenderKey {
+            height: 1698,
+            ..first
+        };
+        assert_eq!(std::collections::HashSet::from([first, second]).len(), 2);
+    }
+
+    #[test]
+    #[ignore = "requires PDFium; run sh scripts/fetch-pdfium.sh first"]
+    fn worker_renders_exact_pixel_dimensions_including_intrinsic_rotation() {
+        let dir = crate::test_support::TestDir::new();
+        let path = dir.pdf("pixel-grid.pdf");
+        let worker = Worker::start(None, egui::Context::default());
+        worker.document.store(1, Ordering::Relaxed);
+        worker.sender.send(Request::Open { id: 1, path }).unwrap();
+        assert!(matches!(
+            worker
+                .receiver
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .unwrap(),
+            Response::Opened { id: 1, .. }
+        ));
+        for (page, width, height) in [(0, 1191, 1589), (1, 1487, 2479), (2, 1603, 1201)] {
+            let key = RenderKey {
+                document: 1,
+                page,
+                width,
+                height,
+            };
+            worker.sender.send(Request::Render(key)).unwrap();
+            match worker
+                .receiver
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .unwrap()
+            {
+                Response::Image {
+                    key: rendered,
+                    size,
+                    rgba,
+                } => {
+                    assert_eq!(rendered, key);
+                    assert_eq!(size, [width as usize, height as usize]);
+                    assert_eq!(rgba.len(), size[0] * size[1] * 4);
+                    assert!(rgba.as_chunks::<4>().0.iter().any(|p| p[0] < 128));
+                }
+                _ => panic!("expected a rendered page"),
+            }
+        }
+    }
     #[test]
     #[ignore = "requires PDFium; run sh scripts/fetch-pdfium.sh first"]
     fn real_engine_renders_searches_and_reads_nested_outline() {
