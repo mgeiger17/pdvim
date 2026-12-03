@@ -1,0 +1,153 @@
+# pdvim
+
+A native Rust PDF reader for macOS and Linux. Vim-style navigation, sharp HiDPI
+rendering, independent document windows, and a consistent television-inspired
+picker for commands, files, bookmarks and outlines.
+
+## Build and Run
+
+Requires Rust 1.88 or newer, a C compiler, `curl`, and `tar`.
+
+```sh
+git clone git@github.com:mgeiger17/pdvim.git
+cd pdvim
+sh scripts/fetch-pdfium.sh
+cargo run --release -- /absolute/path/to/document.pdf
+```
+
+Without a file argument, pdvim opens its integrated file explorer. `--find`
+starts with the home-directory PDF finder. `--help` lists all command-line
+options. Documents can also be dropped onto the window.
+
+On Debian/Ubuntu, install the native build dependencies first:
+
+```sh
+sudo apt-get install build-essential pkg-config libx11-dev libxkbcommon-dev \
+  libwayland-dev libgl1-mesa-dev libegl1-mesa-dev curl ca-certificates
+```
+
+On macOS, install the Xcode Command Line Tools (`xcode-select --install`) if a
+C compiler is not already available. No GTK, Qt, television, or Python runtime
+is required. X11 and Wayland backends are enabled on Linux.
+
+The download script installs PDFium build 8125, matching the pinned Rust
+bindings. It supports macOS and glibc-based Linux on x86-64 and ARM64. The shared
+library and its upstream licenses stay in `vendor/pdfium/`, outside Git.
+For a custom installation, set `PDVIM_PDFIUM` or pass `--pdfium /path/to/library`.
+
+## Keyboard
+
+| Keys | Action |
+| --- | --- |
+| `h j k l` | Left, down, up, right; hold for continuous scrolling |
+| `Ctrl+d`, `Ctrl+u` | Next/previous PDF page, preserving relative position |
+| `gg`, `G` | Document start/end |
+| `+`, `-` | Zoom in/out |
+| `_`, `\|` | Fit page width/height |
+| `z` | Align the most visible page and fit its height |
+| `/`, `?` | Search forward/backward; Enter starts the search |
+| `n`, `N` | Next match in the search direction / opposite direction |
+| `y` | Copy mouse-selected text |
+| `:` | Fuzzy command palette |
+| `o` | File explorer |
+| `O` | Fuzzy recent files, ordered by last access when unfiltered |
+| `Ctrl+o` | Fuzzy PDF finder under `~` |
+| `t` | New independent window with PDF finder |
+| `Space Tab` | Load the previous file in the current window |
+| `Space t` | PDF table of contents |
+| `m` then a character | Set/replace a global bookmark |
+| Backtick then a character | Jump to a global bookmark |
+| `M` | Searchable bookmark list |
+| `db` then a character | Delete a bookmark; assigned characters are listed |
+| `r`, `R` | Rotate all pages clockwise/counterclockwise, view only |
+| `Esc` | Close an input view or clear the selection |
+| `Ctrl+q` | Close this window |
+
+Pickers share one component and use Up/Down, Ctrl+k/j or Ctrl+p/n to select,
+Enter to activate, and Escape to dismiss. Alt+Up navigates to the parent
+directory in the explorer. Clicking a row activates it too. The PDF canvas
+supports scrolling, text selection, middle-button panning, and a context menu.
+Toolbar actions have tooltips and are also available through the command palette.
+
+Text search is literal, wraps around the document, and uses smart case: lowercase
+queries ignore case; a query containing uppercase is case-sensitive. `n` follows
+the direction established by `/` or `?`. Text selection and search require an
+existing text layer; pdvim does not add OCR to scanned pages.
+
+## Configuration and State
+
+The first launch creates `~/.config/pdvim/config.toml`, respecting
+`XDG_CONFIG_HOME` when set. The complete default file is
+[`config/default.toml`](config/default.toml). Partial configurations inherit
+defaults. Restart the app after editing it.
+
+```toml
+[appearance]
+background = "#181818"
+page_gap = 10.0
+page_gap_color = "#b8b8b8"
+
+[keys]
+fit_width = ["_"]
+table_of_contents = ["<Space> t"]
+
+[files]
+search_root = "~"
+include_hidden = false
+```
+
+All specified shortcuts are named actions in `[keys]`; picker/search input
+controls are in `[picker_keys]`. An empty array disables a binding. Prefix
+conflicts and invalid settings produce a startup error, rather than silently
+choosing one action. Printable bindings use logical characters, including on
+non-US keyboard layouts. UI spacing is in logical pixels; page textures are
+rendered at the display's physical pixel density.
+
+Recent files, reading positions, zoom, view rotation, and global bookmarks live
+in `~/.local/share/pdvim/state.db`, respecting `XDG_DATA_HOME`. SQLite WAL allows
+independent windows to share state. Marks store their file, page, relative
+position, zoom and rotation. Setting an existing character replaces that mark.
+Position saves do not change recent-file order; opening a file does.
+
+The PDF finder scans in the background and can be cancelled by closing the
+picker. Hidden entries are excluded by default; excluded directory names are
+configurable. Symbolic links are not followed, and unreadable entries are
+counted instead of aborting the scan. PDFs are never modified.
+
+## Packages
+
+```sh
+sh scripts/package.sh
+```
+
+This builds `dist/pdvim.app` on macOS or `dist/pdvim/` on Linux, including the
+matching PDFium library and third-party license notices. The macOS app is a
+local unsigned development build, not a notarized distribution. Linux users
+should keep `libpdfium.so` next to the executable. No system files are installed.
+
+## Verification
+
+```sh
+cargo fmt --all --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+# Also run the real-PDF and UI workflow tests after fetching PDFium:
+cargo test -- --include-ignored
+cargo run -- --check /path/to/document.pdf
+```
+
+`--check` verifies the engine, page metadata, text extraction, and a rendered
+bitmap without opening a window. `--screenshot /path/to/frame.png` opens the
+native window, saves a rendered frame, and exits. Test-specific configuration
+and state can be isolated with `--config` and `--data-dir`.
+
+CI runs on macOS and Ubuntu. Platform support does not imply that every window
+manager or GPU driver has been manually verified. Current limitations: no OCR,
+password prompt, annotations, document editing or cryptographic signature UI.
+Rendering is bounded by the configured cache and per-page pixel limit, as well
+as the GPU's maximum texture dimension. Very high zoom levels can reach that
+limit; this version renders whole pages rather than tiles.
+
+See [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md) for the agreed scope and
+[`docs/UI.md`](docs/UI.md) for the shared UI and module ownership rules.
+
