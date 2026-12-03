@@ -29,11 +29,11 @@ impl TestDir {
             .collect::<Vec<_>>()
             .join(" ");
         let objects=[
-            "<< /Type /Catalog /Pages 2 0 R /Outlines 9 0 R >>".to_owned(),
+            "<< /Type /Catalog /Pages 2 0 R /Outlines 9 0 R /Names << /Dests << /Names [(later) [5 0 R /Fit]] >> >> >>".to_owned(),
             format!("<< /Type /Pages /Kids [{kids}] /Count {pages} >>"),
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /Font << /F1 6 0 R >> >> /Contents 7 0 R >>".to_owned(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /Font << /F1 6 0 R >> >> /Contents 7 0 R /Annots [13 0 R 14 0 R 15 0 R] >>".to_owned(),
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 1000] /Resources << /Font << /F1 6 0 R >> >> /Contents 7 0 R >>".to_owned(),
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Rotate 90 /Resources << /Font << /F1 6 0 R >> >> /Contents 7 0 R >>".to_owned(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Rotate 90 /Resources << /Font << /F1 6 0 R >> >> /Contents 7 0 R /Annots [13 0 R] >>".to_owned(),
             "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned(),
             format!("<< /Length {} >>\nstream\n{content}\nendstream",content.len()),
             "<< /Title (Pdvim test) >>".to_owned(),
@@ -41,6 +41,9 @@ impl TestDir {
             "<< /Title (First chapter) /Parent 9 0 R /Next 12 0 R /First 11 0 R /Last 11 0 R /Count 1 /Dest [3 0 R /XYZ 0 800 0] >>".to_owned(),
             "<< /Title (Nested chapter) /Parent 10 0 R /Dest [4 0 R /XYZ 0 700 0] >>".to_owned(),
             "<< /Title (Last chapter) /Parent 9 0 R /Prev 10 0 R /Dest [5 0 R /Fit] >>".to_owned(),
+            "<< /Type /Annot /Subtype /Link /Rect [50 685 300 730] /Border [0 0 0] /Dest [4 0 R /XYZ 0 700 null] >>".to_owned(),
+            "<< /Type /Annot /Subtype /Link /Rect [50 640 300 675] /Border [0 0 0] /A << /S /GoTo /D (later) >> >>".to_owned(),
+            "<< /Type /Annot /Subtype /Link /Rect [50 590 300 620] /Border [0 0 0] /A << /S /Launch /F (untrusted-command) >> >>".to_owned(),
         ];
         let mut pdf = String::from("%PDF-1.7\n");
         let mut offsets = vec![0];

@@ -244,6 +244,18 @@ mod tests {
         let config = toml::from_str::<Config>(DEFAULT_CONFIG).unwrap();
         config.validate().unwrap();
         assert_eq!(config.appearance.page_gap, 2.0);
+        assert!(config.keys["edit_config"].is_empty());
+        let mut config = config;
+        config
+            .keys
+            .insert("edit_config".into(), vec!["<Space> e".into()]);
+        config.validate().unwrap();
+        assert_eq!(
+            crate::input::Bindings::new(&config.keys)
+                .unwrap()
+                .exact(&["<Space>".into(), "e".into()]),
+            Some(Action::EditConfig)
+        );
     }
     #[test]
     fn colors_are_strict() {

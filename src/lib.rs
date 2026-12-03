@@ -2,6 +2,7 @@ pub mod app;
 mod browser;
 pub mod commands;
 pub mod config;
+mod editor;
 pub mod geometry;
 pub mod input;
 mod live;

@@ -34,6 +34,7 @@ actions! {
     FitHeight => ("fit_height", "Fit Page Height"),
     AlignPage => ("align_page", "Align Current Page and Fit Height"),
     CommandPalette => ("command_palette", "Open Command Palette"),
+    EditConfig => ("edit_config", "Edit Config"),
     ToggleToolbar => ("toggle_toolbar", "Toggle Toolbar"),
     OpenFile => ("open_file", "Open File Explorer"),
     RecentFiles => ("recent_files", "Open Recent File"),

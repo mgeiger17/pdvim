@@ -8,7 +8,7 @@ use crate::{
     config::{self, Config, color},
     geometry::{self, Layout, PageSize, Position},
     input::{self, Bindings, Sequence},
-    pdf::{Glyph, Match, RenderKey, Request, Response, TocEntry, Worker},
+    pdf::{Glyph, Link, Match, RenderKey, Request, Response, TocEntry, Worker},
     picker::{Kind, Outcome, Picker, Row, Target},
     state::{Bookmark, Store},
 };
@@ -82,6 +82,8 @@ pub struct Pdvim {
     failed_renders: HashSet<RenderKey>,
     text: HashMap<usize, Vec<Glyph>>,
     text_requested: HashSet<usize>,
+    links: HashMap<usize, Vec<Link>>,
+    links_requested: HashSet<usize>,
     selection: Option<(TextPoint, TextPoint)>,
     picker: Option<Picker>,
     search_bar: Option<SearchBar>,
@@ -94,6 +96,7 @@ pub struct Pdvim {
     current_match: Option<usize>,
     message: Option<(String, Instant)>,
     browser_result: Option<std::sync::mpsc::Receiver<std::io::Result<()>>>,
+    editor_result: Option<std::sync::mpsc::Receiver<std::io::Result<()>>>,
     frame: u64,
     last_save: Instant,
     screenshot_requested: bool,
@@ -168,6 +171,8 @@ impl Pdvim {
             failed_renders: HashSet::new(),
             text: HashMap::new(),
             text_requested: HashSet::new(),
+            links: HashMap::new(),
+            links_requested: HashSet::new(),
             selection: None,
             picker: None,
             search_bar: None,
@@ -180,6 +185,7 @@ impl Pdvim {
             current_match: None,
             message: None,
             browser_result: None,
+            editor_result: None,
             frame: 0,
             last_save: Instant::now(),
             screenshot_requested: false,
@@ -293,6 +299,23 @@ impl Pdvim {
         )));
     }
     fn receive(&mut self, ctx: &egui::Context) {
+        if let Some(receiver) = &self.editor_result {
+            use std::sync::mpsc::TryRecvError;
+            match receiver.try_recv() {
+                Ok(result) => {
+                    self.editor_result = None;
+                    match result {
+                        Ok(()) => self.notify("Opened config in editor"),
+                        Err(error) => self.notify(format!("Cannot open config editor: {error}")),
+                    }
+                }
+                Err(TryRecvError::Disconnected) => {
+                    self.editor_result = None;
+                    self.notify("Editor launcher stopped unexpectedly");
+                }
+                Err(TryRecvError::Empty) => {}
+            }
+        }
         if let Some(receiver) = &self.browser_result {
             use std::sync::mpsc::TryRecvError;
             match receiver.try_recv() {
@@ -369,6 +392,10 @@ impl Pdvim {
                             touched: self.frame,
                         },
                     );
+                }
+                Response::Links { id, page, links } if id == self.doc_id => {
+                    self.links_requested.remove(&page);
+                    self.links.insert(page, links);
                 }
                 Response::Text { id, page, glyphs } if id == self.doc_id => {
                     self.text_requested.remove(&page);
@@ -660,6 +687,16 @@ impl Pdvim {
                     })
                     .collect();
                 self.picker = Some(Picker::new(Kind::Commands, "Commands", rows));
+            }
+            Action::EditConfig => {
+                if self.editor_result.is_some() {
+                    self.notify("Editor launch in progress");
+                } else {
+                    match crate::editor::open(&self.launch.config, ctx.clone()) {
+                        Ok(receiver) => self.editor_result = Some(receiver),
+                        Err(error) => self.notify(format!("Cannot open config editor: {error:#}")),
+                    }
+                }
             }
             Action::OpenFile => {
                 let dir = self

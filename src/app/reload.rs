@@ -24,6 +24,8 @@ impl Pdvim {
     pub(super) fn clear_page_data(&mut self) {
         self.text.clear();
         self.text_requested.clear();
+        self.links.clear();
+        self.links_requested.clear();
         self.textures.clear();
         self.requested.clear();
         self.failed_renders.clear();

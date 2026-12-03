@@ -31,7 +31,11 @@ keyboard handling for commands, files, recent files, bookmarks and outlines.
 2. Optional path/context line.
 3. Search field, or character capture for bookmark assignment/navigation/deletion.
 4. Result count and background discovery state.
-5. Virtualized two-line results: primary label and secondary metadata.
+5. Virtualized single-line results, `font_size + 6` logical pixels high, with
+   no vertical inter-row gap. Outline page numbers use a fixed-width left column;
+   other metadata is right-aligned and limited to 42% of the available width.
+   Titles retain the remaining space and outline indentation. Text is ellipsized
+   within disjoint column clips; hover reveals complete titles and metadata.
 
 The selected result has a flat accent-tinted background. Enter activates it;
 Escape dismisses the picker. Up/Down and Ctrl+k/j move selection. These bindings
@@ -49,6 +53,10 @@ with alphabetical ties. Background batches preserve a manually moved selection.
 
 PDF text search uses the same typography and colors but appears in a compact
 bottom bar to keep the actual document and highlighted matches visible.
+Embedded local PDF links show a pointing-hand cursor and destination tooltip.
+Only a primary-button click navigates; dragging still selects text. Link hit
+areas use the same normalized coordinates and rotation transforms as selection.
+Opening a picker or search field disables document link activation.
 
 ## Ownership
 
@@ -60,6 +68,8 @@ bottom bar to keep the actual document and highlighted matches visible.
 - `live`: cancellable metadata-only file monitoring and change debouncing.
 - `picker`: the shared picker and cancellable directory discovery.
 - `picker/scan`: pre-access directory exclusions and permission-tolerant PDF discovery.
+- `picker/row`: compact shared row geometry, column clipping and text painting.
+- `editor`: asynchronous launch of the active configuration in the system editor.
 - `app`: application state, action dispatch and composition of the native view.
 - `app/view`: native panels, PDF canvas, highlights and selection geometry.
 - `app/reload`: transactional reload coordination, bounded retries and view restoration.

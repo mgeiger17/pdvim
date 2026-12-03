@@ -10,6 +10,7 @@ use std::{
     collections::HashMap,
     path::{Path, PathBuf},
 };
+mod row;
 mod scan;
 use scan::Scan;
 
@@ -309,7 +310,9 @@ impl Picker {
                         result = Some(Outcome::Parent);
                     }
                 });
-                let row_height = config.appearance.font_size * 2.9;
+                let row_height = row::height(config.appearance.font_size);
+                let page_width =
+                    row::page_column_width(ui, &self.rows, config.appearance.font_size);
                 let available = ui.available_height();
                 if self.filtered.is_empty() {
                     ui.allocate_ui(egui::vec2(width, available), |ui| {
@@ -326,6 +329,7 @@ impl Picker {
                         });
                     });
                 } else {
+                    ui.spacing_mut().item_spacing.y = 0.0;
                     let scroll = egui::ScrollArea::vertical()
                         .id_salt("picker-results")
                         .max_height(available)
@@ -360,26 +364,7 @@ impl Picker {
                                     },
                                 );
                             }
-                            let color = if selected {
-                                crate::config::color(&config.appearance.accent).unwrap()
-                            } else {
-                                crate::config::color(&config.appearance.foreground).unwrap()
-                            };
-                            let painter = ui.painter().with_clip_rect(rect.shrink(5.0));
-                            painter.text(
-                                rect.min + egui::vec2(8.0, 4.0),
-                                egui::Align2::LEFT_TOP,
-                                &row.label,
-                                egui::FontId::monospace(config.appearance.font_size),
-                                color,
-                            );
-                            painter.text(
-                                rect.min + egui::vec2(8.0, config.appearance.font_size + 8.0),
-                                egui::Align2::LEFT_TOP,
-                                &row.detail,
-                                egui::FontId::monospace(config.appearance.font_size - 2.0),
-                                crate::config::color(&config.appearance.muted).unwrap(),
-                            );
+                            row::paint(ui, rect, row, config, selected, page_width);
                             if response.clicked() {
                                 self.selected = rank;
                                 result = Some(Outcome::Selected(row.target.clone()));

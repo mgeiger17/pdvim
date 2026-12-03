@@ -1,6 +1,6 @@
 use crate::geometry::PageSize;
 use anyhow::{Context, Result, bail};
-use eframe::egui::{self, Rect, pos2};
+use eframe::egui::{self, Pos2, Rect, pos2};
 use pdfium_render::prelude::*;
 use std::{
     collections::{HashSet, VecDeque},
@@ -24,6 +24,12 @@ pub struct TocEntry {
 pub struct Glyph {
     pub text: String,
     pub rect: Rect,
+}
+#[derive(Clone, Copy, Debug)]
+pub struct Link {
+    pub rect: Rect,
+    pub page: usize,
+    pub position: Option<Pos2>,
 }
 #[derive(Clone, Debug)]
 pub struct Match {
@@ -57,6 +63,10 @@ pub enum Request {
         id: u64,
         page: usize,
     },
+    Links {
+        id: u64,
+        page: usize,
+    },
     Search {
         id: u64,
         serial: u64,
@@ -64,6 +74,11 @@ pub enum Request {
     },
 }
 pub enum Response {
+    Links {
+        id: u64,
+        page: usize,
+        links: Vec<Link>,
+    },
     RenderSkipped(RenderKey),
     Reloaded {
         id: u64,
@@ -339,6 +354,25 @@ impl Worker {
                                 }
                             }
                         }
+                        Request::Links { id, page } => {
+                            if id != current || current != doc_epoch.load(Ordering::Relaxed) {
+                                continue;
+                            }
+                            if let Some(doc) = &doc {
+                                let links = match links(doc, page) {
+                                    Ok(links) => links,
+                                    Err(error) => {
+                                        send(Response::Error {
+                                            id,
+                                            message: format!("Links on page {}: {error}", page + 1),
+                                            render: None,
+                                        });
+                                        vec![]
+                                    }
+                                };
+                                send(Response::Links { id, page, links });
+                            }
+                        }
                         Request::Search { id, serial, query } => {
                             if id == current && serial == search_epoch.load(Ordering::Relaxed) {
                                 search_job = Some((serial, query, 0));
@@ -502,6 +536,73 @@ pub fn glyphs(doc: &PdfDocument<'_>, index: usize) -> Result<Vec<Glyph>> {
         })
         .collect())
 }
+
+pub fn links(doc: &PdfDocument<'_>, index: usize) -> Result<Vec<Link>> {
+    let page = doc.pages().get(index as i32)?;
+    Ok(page
+        .links()
+        .iter()
+        .filter_map(|link| {
+            let action = link.action();
+            // Only local navigation is actionable. Never execute PDF launch actions,
+            // scripts, external files or arbitrary URI schemes.
+            let destination = link.destination().or_else(|| {
+                action
+                    .as_ref()
+                    .and_then(|action| action.as_local_destination_action())
+                    .and_then(|action| action.destination().ok())
+            })?;
+            let target = destination.page_index().ok()?;
+            let target_page = doc.pages().get(target).ok()?;
+            let bounds = target_page
+                .boundaries()
+                .crop()
+                .or_else(|_| target_page.boundaries().media())
+                .ok()?
+                .bounds;
+            let coordinates = match destination.view_settings().ok()? {
+                PdfDestinationViewSettings::SpecificCoordinatesAndZoom(x, y, _)
+                    if x.is_some() || y.is_some() =>
+                {
+                    Some((x.unwrap_or(bounds.left()), y.unwrap_or(bounds.top())))
+                }
+                PdfDestinationViewSettings::FitPageHorizontallyToWindow(Some(y))
+                | PdfDestinationViewSettings::FitBoundsHorizontallyToWindow(Some(y)) => {
+                    Some((bounds.left(), y))
+                }
+                PdfDestinationViewSettings::FitPageVerticallyToWindow(Some(x))
+                | PdfDestinationViewSettings::FitBoundsVerticallyToWindow(Some(x)) => {
+                    Some((x, bounds.top()))
+                }
+                PdfDestinationViewSettings::FitPageToRectangle(rect) => {
+                    Some((rect.left(), rect.top()))
+                }
+                _ => None,
+            };
+            let position = coordinates.and_then(|(x, y)| {
+                if !x.value.is_finite() || !y.value.is_finite() {
+                    return None;
+                }
+                let config = PdfRenderConfig::new().set_fixed_size(10000, 10000);
+                target_page
+                    .points_to_pixels(x, y, &config)
+                    .ok()
+                    .map(|(x, y)| {
+                        pos2(
+                            (x as f32 / 10000.0).clamp(0.0, 1.0),
+                            (y as f32 / 10000.0).clamp(0.0, 1.0),
+                        )
+                    })
+            });
+            let rect = normalized(link.rect().ok()?, &page);
+            rect.is_positive().then_some(Link {
+                rect,
+                page: target as usize,
+                position,
+            })
+        })
+        .collect())
+}
 pub fn search_page(doc: &PdfDocument<'_>, index: usize, query: &str) -> Result<Vec<Match>> {
     if query.is_empty() {
         return Ok(vec![]);
@@ -572,6 +673,27 @@ mod tests {
             ..first
         };
         assert_eq!(std::collections::HashSet::from([first, second]).len(), 2);
+    }
+
+    #[test]
+    #[ignore = "requires PDFium; run sh scripts/fetch-pdfium.sh first"]
+    fn embedded_links_resolve_direct_and_named_destinations_without_external_actions() {
+        let dir = crate::test_support::TestDir::new();
+        let path = dir.pdf("links.pdf");
+        let engine = bind(None).unwrap();
+        let doc = engine.load_pdf_from_file(&path, None).unwrap();
+        let first = links(&doc, 0).unwrap();
+        assert_eq!(first.len(), 2);
+        assert_eq!(first[0].page, 1);
+        let position = first[0].position.unwrap();
+        assert!((position.y - 0.3).abs() < 0.001);
+        assert_eq!(position.x, 0.0);
+        assert_eq!(first[1].page, 2);
+        assert!(first[1].position.is_none());
+        let rotated = links(&doc, 2).unwrap();
+        assert_eq!(rotated.len(), 1);
+        let expected = crate::geometry::rotate(first[0].rect.center(), 1);
+        assert!(rotated[0].rect.center().distance(expected) < 0.001);
     }
 
     #[test]

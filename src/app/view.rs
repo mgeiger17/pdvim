@@ -365,6 +365,12 @@ impl Pdvim {
                             page: index,
                         });
                     }
+                    if !self.links.contains_key(&index) && self.links_requested.insert(index) {
+                        let _ = self.worker.sender.send(Request::Links {
+                            id: self.doc_id,
+                            page: index,
+                        });
+                    }
                     for (match_index, found) in self
                         .matches
                         .iter()
@@ -411,6 +417,15 @@ impl Pdvim {
                     }
                 }
                 if active {
+                    if response.hovered()
+                        && let Some(pointer) = ctx.pointer_hover_pos()
+                        && let Some(link) = self.link_at(pointer, &visible)
+                    {
+                        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                        response
+                            .clone()
+                            .on_hover_text(format!("Go to page {}", link.page + 1));
+                    }
                     if let Some(pointer) = response.interact_pointer_pos() {
                         if response.drag_started_by(egui::PointerButton::Primary) {
                             let origin = ctx.input(|i| i.pointer.press_origin()).unwrap_or(pointer);
@@ -435,6 +450,10 @@ impl Pdvim {
                         }
                         if response.clicked_by(egui::PointerButton::Primary) {
                             self.selection = None;
+                            if let Some(link) = self.link_at(pointer, &visible) {
+                                self.jump_link(link);
+                                ctx.request_repaint();
+                            }
                         }
                     }
                     if response.dragged_by(egui::PointerButton::Middle) {
@@ -453,6 +472,7 @@ impl Pdvim {
                             Action::OpenFile,
                             Action::OpenInBrowser,
                             Action::ToggleToolbar,
+                            Action::EditConfig,
                         ] {
                             if ui.button(action.title()).clicked() {
                                 self.act(action, ctx);
@@ -475,6 +495,34 @@ impl Pdvim {
                 self.trim_cache();
             });
     }
+    pub(super) fn link_at(&self, pointer: Pos2, visible: &[(usize, Rect)]) -> Option<Link> {
+        if !self.viewport.contains(pointer) {
+            return None;
+        }
+        let (page, rect) = visible.iter().find(|(_, rect)| rect.contains(pointer))?;
+        let point = geometry::unrotate(
+            ((pointer - rect.min) / rect.size()).to_pos2(),
+            self.rotation,
+        );
+        self.links
+            .get(page)?
+            .iter()
+            .find(|link| link.rect.contains(point))
+            .copied()
+    }
+
+    fn jump_link(&mut self, link: Link) {
+        let layout = self.layout();
+        let Some(page) = layout.pages.get(link.page) else {
+            return;
+        };
+        let point = link
+            .position
+            .map(|point| geometry::rotate(point, self.rotation))
+            .unwrap_or(Pos2::ZERO);
+        self.scroll = page.min.to_vec2() + page.size() * point.to_vec2();
+    }
+
     pub(super) fn text_point(&self, pointer: Pos2, visible: &[(usize, Rect)]) -> Option<TextPoint> {
         let (page, rect) = visible.iter().min_by(|(_, a), (_, b)| {
             a.distance_to_pos(pointer)

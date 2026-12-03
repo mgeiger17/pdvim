@@ -1,5 +1,6 @@
 use super::*;
 use crate::test_support::TestDir;
+mod links;
 mod live;
 mod rendering;
 
@@ -369,6 +370,45 @@ fn startup_finder_toolbar_preferences_and_custom_navigation() {
     assert_eq!(app.sequence.pending, ["<Space>"]);
     press(&mut app, &ctx, "t");
     assert!(app.picker.as_ref().is_some_and(|p| p.kind == Kind::Toc));
+}
+
+#[test]
+fn edit_config_is_searchable_and_uses_the_active_config_path() {
+    let dir = TestDir::new();
+    let config: Config = toml::from_str(config::DEFAULT_CONFIG).unwrap();
+    let ctx = egui::Context::default();
+    // The missing custom path exercises dispatch without launching a real editor.
+    let launch = Launch {
+        config: dir.0.join("custom-missing.toml"),
+        data: dir.0.clone(),
+        pdfium: None,
+        file: None,
+        find: false,
+        screenshot: None,
+    };
+    let mut config = config;
+    config.files.search_root = dir.0.display().to_string();
+    config.files.include_paths.clear();
+    let mut app = Pdvim::create(ctx.clone(), config, Store::open(&dir.0).unwrap(), launch);
+    app.act(Action::CommandPalette, &ctx);
+    let rows = &app.picker.as_ref().unwrap().rows;
+    let index = crate::picker::ranked(rows, "edit config")[0];
+    assert!(matches!(
+        rows[index].target,
+        Target::Command(Action::EditConfig)
+    ));
+    app.picker.as_mut().unwrap().query = "edit config".into();
+    frame(&mut app, &ctx, vec![], vec2(1100.0, 850.0));
+    special(&mut app, &ctx, Key::Enter, egui::Modifiers::NONE);
+    assert!(app.picker.is_none());
+    assert!(app.editor_result.is_none());
+    assert!(
+        app.message
+            .as_ref()
+            .unwrap()
+            .0
+            .contains("Cannot locate configuration file")
+    );
 }
 
 #[test]

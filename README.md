@@ -49,6 +49,7 @@ For a custom installation, set `PDVIM_PDFIUM` or pass `--pdfium /path/to/library
 | `n`, `N` | Next match in the search direction / opposite direction |
 | `y` | Copy mouse-selected text |
 | `:` | Fuzzy command palette |
+| `:` then `Edit Config`, Enter | Open the active configuration in the system editor |
 | `Cmd+s` (macOS), `Ctrl+s` (Linux) | Show/hide the toolbar |
 | `o` | File explorer |
 | `O` | Fuzzy recent files, ordered by last access when unfiltered |
@@ -66,7 +67,11 @@ For a custom installation, set `PDVIM_PDFIUM` or pass `--pdfium /path/to/library
 | `Esc` | Close an input view or clear the selection |
 | `Ctrl+q` | Close this window |
 
-Pickers share one component and use Up/Down, Ctrl+k/j or Ctrl+p/n to select,
+Pickers share one compact, single-line row component: outline page numbers sit
+in a left column, while file paths, shortcuts and other details sit on the right.
+Long text is truncated without overlapping neighboring columns; hover reveals
+the complete entry. At the default font size, rows are 20 logical pixels high.
+Use Up/Down, Ctrl+k/j or Ctrl+p/n to select,
 Enter to activate, and Escape to dismiss. Alt+Up navigates to the parent
 directory in the explorer; its arrow button does the same. Hidden entries are
 excluded from the explorer. Clicking a row activates it too. The PDF canvas
@@ -78,6 +83,15 @@ tooltips without hiding the bottom status line.
 The table of contents uses the PDF's embedded outline. A printed contents page
 alone does not provide navigation entries. The picker reports when no embedded
 table of contents is available and refreshes if the PDF is still loading.
+
+Embedded links on PDF pages are clickable, including links on a printed table
+of contents. A pointing-hand cursor identifies local links, and a tooltip shows
+the destination page. Clicking follows the destination while preserving view
+zoom and rotation; dragging selects text instead. Direct and named destinations
+are supported, including intrinsically rotated pages. Plain printed text without
+link annotations is not automatically made clickable. External PDF actions,
+scripts and file launches are never executed; Vimium-style link hints are not
+implemented.
 
 Opening in a browser passes a local `file:` URL, without uploading the PDF or
 starting a web server. On Linux, browser discovery also respects `BROWSER`.
@@ -94,6 +108,11 @@ The first launch creates `~/.config/pdvim/config.toml`, respecting
 `XDG_CONFIG_HOME` when set. The complete default file is
 [`config/default.toml`](config/default.toml). Partial configurations inherit
 defaults. Restart the app after editing it.
+The `Edit Config` command opens the actual configuration path, including a
+custom `--config` path. It uses the default text editor on macOS (`open -t`) and
+the desktop's TOML file association on Linux (`xdg-open`); launch failures appear
+in the status line. No terminal editor is spawned inside the graphical viewer.
+It has no default shortcut; assign one with `[keys] edit_config = ["<Space> e"]`.
 
 ```toml
 [appearance]

@@ -21,6 +21,7 @@ renderer. Document rendering must use the display's physical pixel density.
   `N` reverses it. Results wrap around the document.
 - Mouse text selection; `y` copies selected text to the system clipboard.
 - `:`: searchable commands with readable English names.
+- `Edit Config`: open the active XDG/custom configuration in the system editor.
 - `o`: integrated file explorer. `O`: fuzzy recent files, most recent first
   when the query is empty.
 - `Ctrl+o`: background PDF discovery under the home directory with fuzzy
@@ -40,6 +41,11 @@ renderer. Document rendering must use the display's physical pixel density.
   `M` for a list, `db{char}` for deletion with a list of assigned characters.
 - `Space t`: searchable hierarchical PDF outline; Enter navigates to its
   destination. No generated table of contents when a PDF has no outline.
+- Compact, single-line picker rows: outline pages on the left, other secondary
+  metadata on the right, keeping the existing colors and typography.
+- Click embedded local PDF links, including printed contents-page links, to
+  navigate to sections. Dragging over a link still selects text. Keyboard link
+  hints and automatic link generation from plain text are outside this scope.
 - `Space b`: open the current local PDF in the default web browser.
 - `Space p`: copy the current PDF's absolute path to the clipboard.
 - Automatically reload changed PDFs in the background, preserving the reading
