@@ -1,0 +1,54 @@
+# Shared UI Contract
+
+## Visual Rules
+
+- Monospace typography, 14 logical points by default.
+- Flat matte-black canvas; charcoal picker surface; thin gray separators.
+- Off-white primary text, muted secondary text, one restrained teal accent.
+- Square surfaces, no nested cards, no hero or onboarding screen.
+- Small library-provided icons with tooltips for mouse actions.
+- A compact top action strip and fixed-height bottom status line.
+- Controls collapse on narrow windows; commands remain accessible in the
+  palette and context menu. Labels clip within their own region, with full
+  text available through tooltips where appropriate.
+- UI dimensions use logical pixels, following the operating system's HiDPI
+  scale. PDF textures use physical pixels and are refreshed when scale changes.
+
+## The Picker
+
+One component owns layout, filtering, selection, scrolling, empty states and
+keyboard handling for commands, files, recent files, bookmarks and outlines.
+
+1. View title.
+2. Optional path/context line.
+3. Search field, or character capture for bookmark assignment/navigation/deletion.
+4. Result count and background discovery state.
+5. Virtualized two-line results: primary label and secondary metadata.
+
+The selected result has a flat accent-tinted background. Enter activates it;
+Escape dismisses the picker. Up/Down and Ctrl+k/j move selection. These bindings
+are configurable. Clicking a result also activates it. File explorers expose
+the parent directory through an action and Alt+Up.
+
+Outlines retain visible indentation. Bookmark results show the assigned
+character, file title, page and full path. The recent-file list preserves access
+order when unfiltered; fuzzy scores rank filtered results with stable ties.
+
+PDF text search uses the same typography and colors but appears in a compact
+bottom bar to keep the actual document and highlighted matches visible.
+
+## Ownership
+
+- `config`: defaults, TOML merging and validation.
+- `commands` and `input`: named actions, logical key normalization and sequences.
+- `geometry`: page layout, relative navigation and rotation transforms.
+- `state`: transactional SQLite history, positions and global bookmarks.
+- `pdf`: a background worker owning PDFium; no PDF handles in the UI.
+- `picker`: the shared picker and cancellable directory discovery.
+- `app`: application state and composition of the native view.
+
+Rendering requests and responses carry document IDs. Searches also carry their
+own generation, so stale responses cannot overwrite the active document or
+query. SQLite WAL and short transactions allow independent windows to share
+bookmarks and recent-file history without rewriting an entire state file.
+

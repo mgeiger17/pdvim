@@ -1,0 +1,7 @@
+/target/
+/dist/
+/vendor/pdfium/
+/.test-data/
+*.db-shm
+*.db-wal
+

@@ -1,0 +1,49 @@
+# pdvim
+
+A native, keyboard-first PDF reader for macOS and Linux. The interaction model
+follows Vim and Sioyek; the presentation follows the restrained, searchable
+lists of television (`tv`). It is a graphical application, not a terminal PDF
+renderer. Document rendering must use the display's physical pixel density.
+
+## Agreed Scope
+
+- Continuous PDF pages; configurable matte-black canvas and 10-point light-gray
+  inter-page gaps by default.
+- `h/j/k/l`: discrete movement on press, continuous movement on hold.
+- `Ctrl+d/u`: next/previous PDF page at the same relative vertical position,
+  including differently sized pages.
+- `gg`/`G`: document start/end. `z`: align the most visible page and fit height.
+- `+`/`-`: zoom. `_`: fit width. `|`: fit height.
+- `/`/`?`: forward/backward text search; `n` repeats the search direction and
+  `N` reverses it. Results wrap around the document.
+- Mouse text selection; `y` copies selected text to the system clipboard.
+- `:`: searchable commands with readable English names.
+- `o`: integrated file explorer. `O`: fuzzy recent files, most recent first
+  when the query is empty.
+- `Ctrl+o`: background PDF discovery under the home directory with fuzzy
+  filtering in the common picker. No terminal subprocess is required.
+- `t`: a new independent window/process, immediately showing file search.
+- `Space Tab`: load the previous file into the current window, not focus an
+  existing window. Restore the previous file's reading position.
+- Global, persistent character bookmarks: `m{char}`, backtick then character,
+  `M` for a list, `db{char}` for deletion with a list of assigned characters.
+- `Space t`: searchable hierarchical PDF outline; Enter navigates to its
+  destination. No generated table of contents when a PDF has no outline.
+- `r`/`R`: rotate every displayed page clockwise/counterclockwise. Never modify
+  the source PDF.
+- A Vim-like bottom status line: current page/total pages and file title.
+- Mouse controls supplement, rather than replace, the keyboard model.
+- All specified shortcuts and appearance settings are editable in TOML.
+- Persist reading position, zoom, view rotation, recent files and bookmarks.
+
+## Delivery Boundaries
+
+Core navigation and persistence have unit tests. Rendering, text geometry,
+outline extraction and input workflows have integration tests using real PDFs.
+Native screenshots verify actual rendering in addition to headless UI tests.
+macOS and Linux builds are supported; verification must distinguish locally
+tested platforms from CI configuration that has not yet run.
+
+OCR, annotations, PDF editing and password entry are not part of the agreed
+scope. No additional workflow features are implied by this document.
+
