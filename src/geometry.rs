@@ -126,6 +126,26 @@ pub fn screen_rect(normalized: Rect, page: Rect, rotation: u8) -> Rect {
 mod tests {
     use super::*;
     #[test]
+    fn page_gap_stays_constant_across_zoom_and_rotation() {
+        for zoom in [0.5, 1.0, 2.0] {
+            for rotation in 0..4 {
+                let layout = Layout::new(
+                    &[PageSize {
+                        width: 100.0,
+                        height: 200.0,
+                    }; 3],
+                    zoom,
+                    rotation,
+                    2.0,
+                    800.0,
+                );
+                for pair in layout.pages.windows(2) {
+                    assert_eq!(pair[1].top() - pair[0].bottom(), 2.0);
+                }
+            }
+        }
+    }
+    #[test]
     fn relative_jump_handles_different_sizes_and_gaps() {
         let l = Layout::new(
             &[

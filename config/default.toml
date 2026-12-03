@@ -2,7 +2,7 @@
 show_toolbar = false
 background = "#181818"
 page_gap_color = "#b8b8b8"
-page_gap = 10.0
+page_gap = 2.0
 foreground = "#dddddd"
 muted = "#929292"
 accent = "#83c5be"
@@ -29,6 +29,8 @@ debounce_ms = 300
 [files]
 search_root = "~"
 include_hidden = false
+# Skip home media folders and known macOS privacy-protected folders before access.
+skip_sensitive_dirs = true
 exclude_dirs = [".git", "node_modules", "target", ".cache", ".local/share/Trash"]
 
 # Keys name logical characters, so +, _, | and : work on non-US layouts too.

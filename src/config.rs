@@ -65,6 +65,7 @@ pub struct LiveReload {
 pub struct Files {
     pub search_root: String,
     pub include_hidden: bool,
+    pub skip_sensitive_dirs: bool,
     pub exclude_dirs: Vec<String>,
 }
 
@@ -207,10 +208,9 @@ mod tests {
     use super::*;
     #[test]
     fn defaults_are_valid() {
-        toml::from_str::<Config>(DEFAULT_CONFIG)
-            .unwrap()
-            .validate()
-            .unwrap();
+        let config = toml::from_str::<Config>(DEFAULT_CONFIG).unwrap();
+        config.validate().unwrap();
+        assert_eq!(config.appearance.page_gap, 2.0);
     }
     #[test]
     fn colors_are_strict() {
@@ -232,7 +232,24 @@ mod tests {
         assert!(c.keys["zoom_in"].is_empty());
         assert_eq!(c.keys["zoom_out"], ["-"]);
         assert!(c.live_reload.enabled);
+        assert!(c.files.skip_sensitive_dirs);
         assert_eq!(c.keys["copy_file_path"], ["<Space> p"]);
+    }
+
+    #[test]
+    fn older_file_settings_inherit_safe_search_defaults() {
+        let mut base: toml::Value = toml::from_str(DEFAULT_CONFIG).unwrap();
+        merge(
+            &mut base,
+            toml::from_str(
+                "[files]\nsearch_root = '~'\ninclude_hidden = true\nexclude_dirs = ['target']",
+            )
+            .unwrap(),
+        );
+        let config: Config = base.try_into().unwrap();
+        config.validate().unwrap();
+        assert!(config.files.skip_sensitive_dirs);
+        assert_eq!(config.files.exclude_dirs, ["target"]);
     }
 
     #[test]

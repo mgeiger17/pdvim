@@ -7,7 +7,7 @@ renderer. Document rendering must use the display's physical pixel density.
 
 ## Agreed Scope
 
-- Continuous PDF pages; configurable matte-black canvas and 10-point light-gray
+- Continuous PDF pages; configurable matte-black canvas and 2-point light-gray
   inter-page gaps by default.
 - `h/j/k/l`: configurable discrete movement (80 logical pixels by default)
   on press, continuous movement on hold with configurable speed.
@@ -24,6 +24,9 @@ renderer. Document rendering must use the display's physical pixel density.
 - `Ctrl+o`: background PDF discovery under the home directory with fuzzy
   filtering in the common picker. No terminal subprocess is required.
 - Start with the home PDF finder when no document is supplied.
+- Exclude home media folders and known macOS privacy-protected folders before
+  accessing them during automatic discovery. Skip unreadable directories without
+  privilege escalation. Keep these exclusions configurable.
 - `t`: a new independent window/process, immediately showing file search.
 - `Space Tab`: load the previous file into the current window, not focus an
   existing window. Restore the previous file's reading position.

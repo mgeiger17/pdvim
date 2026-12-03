@@ -50,6 +50,7 @@ bottom bar to keep the actual document and highlighted matches visible.
 - `pdf`: a background worker owning PDFium; no PDF handles in the UI.
 - `live`: cancellable metadata-only file monitoring and change debouncing.
 - `picker`: the shared picker and cancellable directory discovery.
+- `picker/scan`: pre-access directory exclusions and permission-tolerant PDF discovery.
 - `app`: application state, action dispatch and composition of the native view.
 - `app/view`: native panels, PDF canvas, highlights and selection geometry.
 - `app/reload`: transactional reload coordination, bounded retries and view restoration.

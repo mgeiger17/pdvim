@@ -6,15 +6,9 @@ use crate::{
 };
 use eframe::egui::{self, Color32, RichText};
 use fuzzy_matcher::{FuzzyMatcher, skim::SkimMatcherV2};
-use std::{
-    path::{Path, PathBuf},
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-        mpsc::{self, Receiver},
-    },
-    thread,
-};
+use std::path::{Path, PathBuf};
+mod scan;
+use scan::Scan;
 
 #[derive(Clone)]
 pub enum Target {
@@ -397,84 +391,6 @@ pub fn is_pdf(path: &Path) -> bool {
     path.extension()
         .is_some_and(|s| s.eq_ignore_ascii_case("pdf"))
 }
-struct Batch {
-    paths: Vec<PathBuf>,
-    done: bool,
-    skipped: usize,
-}
-struct Scan {
-    receiver: Receiver<Batch>,
-    cancel: Arc<AtomicBool>,
-}
-impl Scan {
-    fn start(config: Files, ctx: egui::Context) -> Self {
-        let (sender, receiver) = mpsc::sync_channel(8);
-        let cancel = Arc::new(AtomicBool::new(false));
-        let stop = cancel.clone();
-        thread::spawn(move || {
-            let root = expand_home(&config.search_root);
-            let mut paths = Vec::new();
-            let mut skipped = 0;
-            let iter = walkdir::WalkDir::new(&root)
-                .follow_links(false)
-                .into_iter()
-                .filter_entry(|entry| {
-                    if entry.depth() == 0 {
-                        return true;
-                    }
-                    let name = entry.file_name().to_string_lossy();
-                    if !config.include_hidden && name.starts_with('.') {
-                        return false;
-                    }
-                    !entry.file_type().is_dir()
-                        || !config.exclude_dirs.iter().any(|excluded| {
-                            name == excluded.as_str()
-                                || entry
-                                    .path()
-                                    .strip_prefix(&root)
-                                    .is_ok_and(|p| p.starts_with(excluded))
-                        })
-                });
-            for entry in iter {
-                if stop.load(Ordering::Relaxed) {
-                    return;
-                }
-                match entry {
-                    Ok(entry) if entry.file_type().is_file() && is_pdf(entry.path()) => {
-                        paths.push(entry.into_path())
-                    }
-                    Err(_) => skipped += 1,
-                    _ => {}
-                }
-                if paths.len() >= 128 {
-                    if sender
-                        .send(Batch {
-                            paths: std::mem::take(&mut paths),
-                            done: false,
-                            skipped,
-                        })
-                        .is_err()
-                    {
-                        return;
-                    }
-                    ctx.request_repaint();
-                }
-            }
-            let _ = sender.send(Batch {
-                paths,
-                done: true,
-                skipped,
-            });
-            ctx.request_repaint();
-        });
-        Self { receiver, cancel }
-    }
-}
-impl Drop for Scan {
-    fn drop(&mut self) {
-        self.cancel.store(true, Ordering::Relaxed);
-    }
-}
 
 #[cfg(test)]
 mod tests {
@@ -515,6 +431,7 @@ mod tests {
         let config = Files {
             search_root: dir.0.display().to_string(),
             include_hidden: false,
+            skip_sensitive_dirs: true,
             exclude_dirs: vec!["node_modules".into()],
         };
         let scan = Scan::start(config, egui::Context::default());
