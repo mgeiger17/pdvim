@@ -1,0 +1,494 @@
+use crate::geometry::PageSize;
+use anyhow::{Context, Result, bail};
+use eframe::egui::{self, Rect, pos2};
+use pdfium_render::prelude::*;
+use std::{
+    collections::VecDeque,
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+        mpsc::{self, Receiver, Sender},
+    },
+    thread,
+};
+
+#[derive(Clone, Debug)]
+pub struct TocEntry {
+    pub title: String,
+    pub page: usize,
+    pub fraction: f32,
+    pub depth: usize,
+}
+#[derive(Clone, Debug)]
+pub struct Glyph {
+    pub text: String,
+    pub rect: Rect,
+}
+#[derive(Clone, Debug)]
+pub struct Match {
+    pub page: usize,
+    pub rects: Vec<Rect>,
+}
+pub struct Metadata {
+    pub sizes: Vec<PageSize>,
+    pub toc: Vec<TocEntry>,
+}
+#[derive(Clone, Copy, Hash, Eq, PartialEq, Debug)]
+pub struct RenderKey {
+    pub document: u64,
+    pub page: usize,
+    pub width: i32,
+}
+
+pub enum Request {
+    Open { id: u64, path: PathBuf },
+    Render(RenderKey),
+    Text { id: u64, page: usize },
+    Search { id: u64, serial: u64, query: String },
+}
+pub enum Response {
+    Opened {
+        id: u64,
+        metadata: Metadata,
+    },
+    Image {
+        key: RenderKey,
+        size: [usize; 2],
+        rgba: Vec<u8>,
+    },
+    Text {
+        id: u64,
+        page: usize,
+        glyphs: Vec<Glyph>,
+    },
+    Matches {
+        id: u64,
+        serial: u64,
+        matches: Vec<Match>,
+        done: bool,
+    },
+    Error {
+        id: u64,
+        message: String,
+        render: Option<RenderKey>,
+    },
+}
+pub struct Worker {
+    pub sender: Sender<Request>,
+    pub receiver: Receiver<Response>,
+    pub document: Arc<AtomicU64>,
+    pub search: Arc<AtomicU64>,
+}
+
+pub fn bind(path: Option<&Path>) -> Result<Pdfium> {
+    let mut paths = Vec::new();
+    if let Some(p) = path {
+        if !p.is_file() {
+            bail!("PDFium library does not exist: {}", p.display());
+        }
+        paths.push(p.to_path_buf());
+    }
+    if let Some(p) = std::env::var_os("PDVIM_PDFIUM") {
+        paths.push(PathBuf::from(p));
+    }
+    let name = if cfg!(target_os = "macos") {
+        "libpdfium.dylib"
+    } else {
+        "libpdfium.so"
+    };
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent() {
+            paths.push(dir.join(name));
+            paths.push(dir.join("../Frameworks").join(name));
+        }
+    paths.push(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("vendor/pdfium/lib")
+            .join(name),
+    );
+    for path in paths {
+        if path.exists() {
+            return Ok(Pdfium::new(Pdfium::bind_to_library(&path).with_context(
+                || format!("Cannot load PDFium from {}", path.display()),
+            )?));
+        }
+    }
+    Ok(Pdfium::new(Pdfium::bind_to_system_library().context("PDFium is missing. Run sh scripts/fetch-pdfium.sh or set PDVIM_PDFIUM to the shared library path")?))
+}
+
+impl Drop for Worker {
+    fn drop(&mut self) {
+        self.document.fetch_add(1, Ordering::Relaxed);
+        self.search.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+impl Worker {
+    pub fn start(path: Option<PathBuf>, ctx: egui::Context) -> Self {
+        let (sender, requests) = mpsc::channel();
+        let (responses, receiver) = mpsc::channel();
+        let document = Arc::new(AtomicU64::new(0));
+        let search = Arc::new(AtomicU64::new(0));
+        let doc_epoch = document.clone();
+        let search_epoch = search.clone();
+        thread::spawn(move || {
+            let send = |response| {
+                let _ = responses.send(response);
+                ctx.request_repaint();
+            };
+            let pdfium = match bind(path.as_deref()) {
+                Ok(p) => p,
+                Err(e) => {
+                    send(Response::Error {
+                        id: 0,
+                        message: format!("{e:#}"),
+                        render: None,
+                    });
+                    return;
+                }
+            };
+            let mut doc = None;
+            let mut current = 0;
+            let mut search_job: Option<(u64, String, usize)> = None;
+            let mut queue = VecDeque::new();
+            loop {
+                queue.extend(requests.try_iter());
+                let request = if let Some(r) = queue.pop_front() {
+                    Some(r)
+                } else if search_job.is_some() {
+                    None
+                } else {
+                    match requests.recv() {
+                        Ok(r) => Some(r),
+                        Err(_) => break,
+                    }
+                };
+                if let Some(request) = request {
+                    match request {
+                        Request::Open { id, path } => {
+                            if id != doc_epoch.load(Ordering::Relaxed) {
+                                continue;
+                            }
+                            search_job = None;
+                            doc = None;
+                            current = id;
+                            match pdfium.load_pdf_from_file(&path, None) {
+                                Ok(opened) => match metadata(&opened) {
+                                    Ok(metadata) => {
+                                        doc = Some(opened);
+                                        send(Response::Opened { id, metadata });
+                                    }
+                                    Err(e) => send(Response::Error {
+                                        id,
+                                        message: format!("{e:#}"),
+                                        render: None,
+                                    }),
+                                },
+                                Err(e) => send(Response::Error {
+                                    id,
+                                    message: format!(
+                                        "Cannot open {}: {e}. Encrypted PDFs require an unencrypted copy.",
+                                        path.display()
+                                    ),
+                                    render: None,
+                                }),
+                            }
+                        }
+                        Request::Render(key) => {
+                            if key.document != current
+                                || current != doc_epoch.load(Ordering::Relaxed)
+                            {
+                                continue;
+                            }
+                            if let Some(doc) = &doc {
+                                let result = (|| -> Result<_> {
+                                    let page = doc.pages().get(key.page as i32)?;
+                                    let bitmap = page.render_with_config(
+                                        &PdfRenderConfig::new()
+                                            .set_target_width(key.width)
+                                            .render_form_data(true),
+                                    )?;
+                                    Ok((
+                                        [bitmap.width() as usize, bitmap.height() as usize],
+                                        bitmap.as_rgba_bytes(),
+                                    ))
+                                })();
+                                match result {
+                                    Ok((size, rgba)) => send(Response::Image { key, size, rgba }),
+                                    Err(e) => send(Response::Error {
+                                        id: current,
+                                        message: format!("Page {}: {e}", key.page + 1),
+                                        render: Some(key),
+                                    }),
+                                }
+                            }
+                        }
+                        Request::Text { id, page } => {
+                            if id != current || current != doc_epoch.load(Ordering::Relaxed) {
+                                continue;
+                            }
+                            if let Some(doc) = &doc {
+                                match glyphs(doc, page) {
+                                    Ok(glyphs) => send(Response::Text { id, page, glyphs }),
+                                    Err(e) => send(Response::Error {
+                                        id,
+                                        message: format!("Text on page {}: {e}", page + 1),
+                                        render: None,
+                                    }),
+                                }
+                            }
+                        }
+                        Request::Search { id, serial, query } => {
+                            if id == current && serial == search_epoch.load(Ordering::Relaxed) {
+                                search_job = Some((serial, query, 0));
+                            }
+                        }
+                    }
+                } else if let (Some((serial, query, page)), Some(doc)) = (&mut search_job, &doc) {
+                    if *serial != search_epoch.load(Ordering::Relaxed)
+                        || current != doc_epoch.load(Ordering::Relaxed)
+                    {
+                        search_job = None;
+                        continue;
+                    }
+                    let result = search_page(doc, *page, query);
+                    let done = *page + 1 >= doc.pages().len() as usize;
+                    match result {
+                        Ok(matches) => send(Response::Matches {
+                            id: current,
+                            serial: *serial,
+                            matches,
+                            done,
+                        }),
+                        Err(e) => {
+                            send(Response::Error {
+                                id: current,
+                                message: format!("Search: {e}"),
+                                render: None,
+                            });
+                            send(Response::Matches {
+                                id: current,
+                                serial: *serial,
+                                matches: vec![],
+                                done: true,
+                            });
+                            search_job = None;
+                            continue;
+                        }
+                    }
+                    *page += 1;
+                    if done {
+                        search_job = None;
+                    }
+                }
+            }
+        });
+        Self {
+            sender,
+            receiver,
+            document,
+            search,
+        }
+    }
+}
+
+pub fn metadata(doc: &PdfDocument<'_>) -> Result<Metadata> {
+    let sizes = doc
+        .pages()
+        .iter()
+        .map(|page| PageSize {
+            width: page.width().value,
+            height: page.height().value,
+        })
+        .collect::<Vec<_>>();
+    if sizes.is_empty() {
+        bail!("PDF has no pages");
+    }
+    if sizes
+        .iter()
+        .any(|s| !s.width.is_finite() || !s.height.is_finite() || s.width <= 0.0 || s.height <= 0.0)
+    {
+        bail!("PDF has invalid page dimensions");
+    }
+    let mut toc = Vec::new();
+    if let Some(root) = doc.bookmarks().root() {
+        collect_toc(root, 0, &sizes, &mut toc);
+    }
+    Ok(Metadata { sizes, toc })
+}
+fn collect_toc(
+    bookmark: PdfBookmark<'_>,
+    depth: usize,
+    sizes: &[PageSize],
+    result: &mut Vec<TocEntry>,
+) {
+    if depth > 48 || result.len() > 20000 {
+        return;
+    }
+    for bookmark in std::iter::once(bookmark.clone()).chain(bookmark.iter_siblings()) {
+        let action = bookmark.action();
+        let destination = bookmark.destination().or_else(|| {
+            action
+                .as_ref()
+                .and_then(|a| a.as_local_destination_action())
+                .and_then(|a| a.destination().ok())
+        });
+        if let Some(dest) = destination
+            && let Ok(index) = dest.page_index()
+                && let Some(size) = sizes.get(index as usize) {
+                    let y = match dest.view_settings().ok() {
+                        Some(PdfDestinationViewSettings::SpecificCoordinatesAndZoom(_, y, _))
+                        | Some(PdfDestinationViewSettings::FitPageHorizontallyToWindow(y)) => {
+                            y.map(|p| p.value)
+                        }
+                        _ => None,
+                    };
+                    result.push(TocEntry {
+                        title: bookmark.title().unwrap_or_else(|| "Untitled".into()),
+                        page: index as usize,
+                        fraction: y
+                            .map(|y| (1.0 - y / size.height).clamp(0.0, 1.0))
+                            .unwrap_or(0.0),
+                        depth,
+                    });
+                }
+        if let Some(child) = bookmark.iter_direct_children().next() {
+            collect_toc(child, depth + 1, sizes, result);
+        }
+    }
+}
+fn normalized(rect: PdfRect, page: &PdfPage<'_>) -> Rect {
+    // Let PDFium account for crop boxes and intrinsic /Rotate values as well.
+    let config = PdfRenderConfig::new().set_fixed_size(10000, 10000);
+    let a = page.points_to_pixels(rect.left(), rect.top(), &config);
+    let b = page.points_to_pixels(rect.right(), rect.bottom(), &config);
+    match (a, b) {
+        (Ok((ax, ay)), Ok((bx, by))) => Rect::from_two_pos(
+            pos2(ax as f32 / 10000.0, ay as f32 / 10000.0),
+            pos2(bx as f32 / 10000.0, by as f32 / 10000.0),
+        ),
+        _ => Rect::NOTHING,
+    }
+}
+pub fn glyphs(doc: &PdfDocument<'_>, index: usize) -> Result<Vec<Glyph>> {
+    let page = doc.pages().get(index as i32)?;
+    let text = page.text()?;
+    Ok(text
+        .chars()
+        .iter()
+        .map(|c| Glyph {
+            text: c.unicode_string().unwrap_or_default(),
+            rect: c
+                .loose_bounds()
+                .or_else(|_| c.tight_bounds())
+                .map(|r| normalized(r, &page))
+                .unwrap_or(Rect::NOTHING),
+        })
+        .collect())
+}
+pub fn search_page(doc: &PdfDocument<'_>, index: usize, query: &str) -> Result<Vec<Match>> {
+    if query.is_empty() {
+        return Ok(vec![]);
+    }
+    let page = doc.pages().get(index as i32)?;
+    let text = page.text()?;
+    let options = PdfSearchOptions::new().match_case(query.chars().any(char::is_uppercase));
+    let search = text.search(query, &options)?;
+    Ok(search
+        .iter(PdfSearchDirection::SearchForward)
+        .map(|segments| Match {
+            page: index,
+            rects: segments
+                .iter()
+                .map(|s| normalized(s.bounds(), &page))
+                .collect(),
+        })
+        .collect())
+}
+
+pub fn check(library: Option<&Path>, path: Option<&Path>) -> Result<()> {
+    let pdfium = bind(library)?;
+    println!("PDFium: OK");
+    if let Some(path) = path {
+        let doc = pdfium.load_pdf_from_file(path, None)?;
+        let meta = metadata(&doc)?;
+        println!(
+            "Pages: {}\nOutline entries: {}",
+            meta.sizes.len(),
+            meta.toc.len()
+        );
+        let page = doc.pages().get(0)?;
+        let bitmap = page.render_with_config(&PdfRenderConfig::new().set_target_width(1600))?;
+        let rgba = bitmap.as_rgba_bytes();
+        if rgba.len() != bitmap.width() as usize * bitmap.height() as usize * 4 {
+            bail!("Invalid bitmap length");
+        }
+        let nonwhite = rgba
+            .chunks_exact(4)
+            .filter(|p| p[0] < 240 || p[1] < 240 || p[2] < 240)
+            .count();
+        println!(
+            "Rendering: {} x {}, {} non-white pixels\nText characters: {}",
+            bitmap.width(),
+            bitmap.height(),
+            nonwhite,
+            glyphs(&doc, 0)?.len()
+        );
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    #[ignore = "requires PDFium; run sh scripts/fetch-pdfium.sh first"]
+    fn real_engine_renders_searches_and_reads_nested_outline() {
+        let dir = crate::test_support::TestDir::new();
+        let path = dir.pdf("fixture.pdf");
+        let engine = bind(None).unwrap();
+        let doc = engine.load_pdf_from_file(&path, None).unwrap();
+        let meta = metadata(&doc).unwrap();
+        assert_eq!(meta.sizes.len(), 3);
+        assert_eq!(meta.toc.len(), 3);
+        assert_eq!(meta.toc[0].title, "First chapter");
+        assert_eq!(meta.toc[1].depth, 1);
+        assert!((meta.toc[1].fraction - 0.3).abs() < 0.001);
+        assert_eq!(meta.sizes[2].width, 800.0);
+        assert_eq!(meta.sizes[2].height, 600.0);
+        for index in 0..3 {
+            let glyphs = glyphs(&doc, index).unwrap();
+            let text = glyphs.iter().map(|g| g.text.as_str()).collect::<String>();
+            assert!(text.contains("Alpha beta Pdvim"));
+            let hits = search_page(&doc, index, "alpha").unwrap();
+            assert_eq!(hits.len(), 2);
+            assert_eq!(search_page(&doc, index, "ALPHA").unwrap().len(), 0);
+            let rect = hits[0].rects[0];
+            assert!(rect.is_positive());
+            assert!(
+                rect.min.x >= 0.0 && rect.max.x <= 1.0 && rect.min.y >= 0.0 && rect.max.y <= 1.0
+            );
+            let page = doc.pages().get(index as i32).unwrap();
+            let bitmap = page
+                .render_with_config(&PdfRenderConfig::new().set_target_width(1200))
+                .unwrap();
+            let rgba = bitmap.as_rgba_bytes();
+            assert!(rgba.chunks_exact(4).filter(|p| p[0] < 128).count() > 100);
+            let (w, h) = (bitmap.width() as usize, bitmap.height() as usize);
+            let mut ink = 0;
+            for y in
+                (rect.min.y * h as f32) as usize..((rect.max.y * h as f32).ceil() as usize).min(h)
+            {
+                for x in (rect.min.x * w as f32) as usize
+                    ..((rect.max.x * w as f32).ceil() as usize).min(w)
+                {
+                    if rgba[(y * w + x) * 4] < 128 {
+                        ink += 1;
+                    }
+                }
+            }
+            assert!(ink > 50, "search box misses rendered text on page {index}");
+        }
+    }
+}

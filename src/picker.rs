@@ -1,0 +1,487 @@
+use crate::{
+    commands::Action,
+    config::{Config, Files, expand_home},
+    input,
+    state::Bookmark,
+};
+use eframe::egui::{self, Color32, RichText};
+use fuzzy_matcher::{FuzzyMatcher, skim::SkimMatcherV2};
+use std::{
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, Receiver},
+    },
+    thread,
+};
+
+#[derive(Clone)]
+pub enum Target {
+    Command(Action),
+    File(PathBuf),
+    Directory(PathBuf),
+    Bookmark(Bookmark),
+    Toc { page: usize, fraction: f32 },
+}
+#[derive(Clone)]
+pub struct Row {
+    pub label: String,
+    pub detail: String,
+    pub target: Target,
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Commands,
+    Explorer,
+    Recent,
+    Files,
+    Bookmarks,
+    DeleteBookmark,
+    GotoBookmark,
+    SetBookmark,
+    Toc,
+}
+pub enum Outcome {
+    Selected(Target),
+    Cancel,
+    Parent,
+    Character(char),
+}
+
+pub struct Picker {
+    pub kind: Kind,
+    pub title: String,
+    pub directory: Option<PathBuf>,
+    pub rows: Vec<Row>,
+    pub query: String,
+    pub scanning: bool,
+    pub skipped: usize,
+    selected: usize,
+    filtered: Vec<usize>,
+    dirty: bool,
+    focus: bool,
+    scroll_to_selection: bool,
+    scan: Option<Scan>,
+}
+
+impl Picker {
+    pub fn new(kind: Kind, title: &str, rows: Vec<Row>) -> Self {
+        Self {
+            kind,
+            title: title.into(),
+            directory: None,
+            rows,
+            query: String::new(),
+            scanning: false,
+            skipped: 0,
+            selected: 0,
+            filtered: vec![],
+            dirty: true,
+            focus: true,
+            scroll_to_selection: false,
+            scan: None,
+        }
+    }
+    pub fn explorer(path: &Path) -> anyhow::Result<Self> {
+        let mut entries = std::fs::read_dir(path)?
+            .filter_map(Result::ok)
+            .filter_map(|entry| {
+                let path = entry.path();
+                let dir = path.is_dir();
+                if !dir && !is_pdf(&path) {
+                    return None;
+                }
+                let name = entry.file_name().to_string_lossy().to_string();
+                Some((
+                    !dir,
+                    name.to_lowercase(),
+                    Row {
+                        label: if dir { format!("{name}/") } else { name },
+                        detail: String::new(),
+                        target: if dir {
+                            Target::Directory(path)
+                        } else {
+                            Target::File(path)
+                        },
+                    },
+                ))
+            })
+            .collect::<Vec<_>>();
+        entries.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
+        let mut picker = Self::new(
+            Kind::Explorer,
+            "Open File",
+            entries.into_iter().map(|(_, _, row)| row).collect(),
+        );
+        picker.directory = Some(path.into());
+        Ok(picker)
+    }
+    pub fn files(config: &Files, ctx: egui::Context) -> Self {
+        let mut picker = Self::new(Kind::Files, "Find PDF", vec![]);
+        picker.directory = Some(expand_home(&config.search_root));
+        picker.scanning = true;
+        picker.scan = Some(Scan::start(config.clone(), ctx));
+        picker
+    }
+    fn update(&mut self) {
+        if let Some(scan) = &self.scan {
+            for batch in scan.receiver.try_iter().take(8) {
+                self.rows.extend(batch.paths.into_iter().map(|path| {
+                    Row {
+                        label: path
+                            .file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .into_owned(),
+                        detail: path.parent().unwrap_or(Path::new("")).display().to_string(),
+                        target: Target::File(path),
+                    }
+                }));
+                self.skipped = batch.skipped;
+                if batch.done {
+                    self.scanning = false;
+                }
+                self.dirty = true;
+            }
+        }
+        if !self.dirty {
+            return;
+        }
+        self.filtered = ranked(&self.rows, &self.query);
+        self.selected = self.selected.min(self.filtered.len().saturating_sub(1));
+        self.dirty = false;
+    }
+    pub fn show(&mut self, ctx: &egui::Context, config: &Config) -> Option<Outcome> {
+        self.update();
+        let character_mode = matches!(
+            self.kind,
+            Kind::SetBookmark | Kind::GotoBookmark | Kind::DeleteBookmark
+        );
+        let events = ctx.input(|i| i.events.clone());
+        let mut result = None;
+        for event in &events {
+            if let Some(token) = input::token(event) {
+                let command = config
+                    .picker_keys
+                    .iter()
+                    .find(|(_, keys)| keys.contains(&token))
+                    .map(|(k, _)| k.as_str());
+                match command {
+                    Some("cancel") => result = Some(Outcome::Cancel),
+                    Some("accept") => {
+                        if let Some(&index) = self.filtered.get(self.selected) {
+                            result = Some(Outcome::Selected(self.rows[index].target.clone()));
+                        }
+                    }
+                    Some("next") => {
+                        self.selected =
+                            (self.selected + 1).min(self.filtered.len().saturating_sub(1));
+                        self.scroll_to_selection = true;
+                    }
+                    Some("previous") => {
+                        self.selected = self.selected.saturating_sub(1);
+                        self.scroll_to_selection = true;
+                    }
+                    Some("parent_directory") if self.kind == Kind::Explorer => {
+                        result = Some(Outcome::Parent)
+                    }
+                    _ if character_mode
+                        && token.chars().count() == 1
+                        && !token.chars().next().unwrap().is_control() =>
+                    {
+                        result = Some(Outcome::Character(token.chars().next().unwrap()))
+                    }
+                    _ => {}
+                }
+                if command.is_some() || character_mode {
+                    ctx.input_mut(|i| {
+                        i.events
+                            .retain(|e| input::token(e).as_ref() != Some(&token))
+                    });
+                }
+            }
+        }
+        if result.is_some() {
+            return result;
+        }
+        let screen = ctx.content_rect();
+        let width = (screen.width() - 40.0).clamp(280.0, 900.0);
+        let height = (screen.height() * 0.68)
+            .clamp(180.0, 580.0)
+            .min(screen.height() - 40.0);
+        let mut open = true;
+        egui::Window::new(&self.title)
+            .id(egui::Id::new("pdvim-picker"))
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, -12.0])
+            .fixed_size([width, height])
+            .resizable(false)
+            .collapsible(false)
+            .open(&mut open)
+            .show(ctx, |ui| {
+                if let Some(dir) = &self.directory {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(dir.display().to_string())
+                                .small()
+                                .color(crate::config::color(&config.appearance.muted).unwrap()),
+                        )
+                        .truncate(),
+                    );
+                }
+                if character_mode {
+                    ui.label(match self.kind {
+                        Kind::SetBookmark => "Set bookmark",
+                        Kind::DeleteBookmark => "Delete bookmark",
+                        _ => "Go to bookmark",
+                    });
+                } else {
+                    let response = ui.add(
+                        egui::TextEdit::singleline(&mut self.query)
+                            .desired_width(f32::INFINITY)
+                            .font(egui::TextStyle::Monospace)
+                            .hint_text("Search"),
+                    );
+                    if self.focus {
+                        response.request_focus();
+                        self.focus = false;
+                    }
+                    if response.changed() {
+                        self.dirty = true;
+                        self.selected = 0;
+                        self.update();
+                        self.scroll_to_selection = true;
+                    }
+                }
+                ui.separator();
+                let count = if self.scanning {
+                    format!("{} results  /  scanning", self.filtered.len())
+                } else {
+                    format!("{} results", self.filtered.len())
+                };
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(count)
+                            .small()
+                            .color(crate::config::color(&config.appearance.muted).unwrap()),
+                    );
+                    if self.skipped > 0 {
+                        ui.label(
+                            RichText::new(format!("{} unreadable entries", self.skipped)).small(),
+                        );
+                    }
+                    if self.kind == Kind::Explorer
+                        && ui
+                            .small_button("..")
+                            .on_hover_text("Parent Directory")
+                            .clicked()
+                    {
+                        result = Some(Outcome::Parent);
+                    }
+                });
+                let row_height = config.appearance.font_size * 2.9;
+                let available = ui.available_height();
+                if self.filtered.is_empty() {
+                    ui.allocate_ui(egui::vec2(width, available), |ui| {
+                        ui.centered_and_justified(|ui| {
+                            ui.label(if self.scanning {
+                                "Scanning..."
+                            } else if self.kind == Kind::Toc {
+                                "No table of contents"
+                            } else {
+                                "No results"
+                            });
+                        });
+                    });
+                } else {
+                    let scroll = egui::ScrollArea::vertical()
+                        .id_salt("picker-results")
+                        .max_height(available)
+                        .auto_shrink([false, false]);
+                    let scroll = if self.scroll_to_selection {
+                        scroll.vertical_scroll_offset(
+                            (self.selected as f32 * (row_height + ui.spacing().item_spacing.y)
+                                - available * 0.5)
+                                .max(0.0),
+                        )
+                    } else {
+                        scroll
+                    };
+                    scroll.show_rows(ui, row_height, self.filtered.len(), |ui, range| {
+                        for rank in range {
+                            let row = &self.rows[self.filtered[rank]];
+                            let (rect, response) = ui.allocate_exact_size(
+                                egui::vec2(ui.available_width(), row_height),
+                                egui::Sense::click(),
+                            );
+                            let selected = rank == self.selected;
+                            if selected || response.hovered() {
+                                ui.painter().rect_filled(
+                                    rect,
+                                    0.0,
+                                    if selected {
+                                        crate::config::color(&config.appearance.selection).unwrap()
+                                    } else {
+                                        Color32::from_gray(40)
+                                    },
+                                );
+                            }
+                            let color = if selected {
+                                crate::config::color(&config.appearance.accent).unwrap()
+                            } else {
+                                crate::config::color(&config.appearance.foreground).unwrap()
+                            };
+                            let painter = ui.painter().with_clip_rect(rect.shrink(5.0));
+                            painter.text(
+                                rect.min + egui::vec2(8.0, 4.0),
+                                egui::Align2::LEFT_TOP,
+                                &row.label,
+                                egui::FontId::monospace(config.appearance.font_size),
+                                color,
+                            );
+                            painter.text(
+                                rect.min + egui::vec2(8.0, config.appearance.font_size + 8.0),
+                                egui::Align2::LEFT_TOP,
+                                &row.detail,
+                                egui::FontId::monospace(config.appearance.font_size - 2.0),
+                                crate::config::color(&config.appearance.muted).unwrap(),
+                            );
+                            if response.clicked() {
+                                self.selected = rank;
+                                result = Some(Outcome::Selected(row.target.clone()));
+                            }
+                        }
+                    });
+                    self.scroll_to_selection = false;
+                }
+            });
+        if !open {
+            result = Some(Outcome::Cancel);
+        }
+        result
+    }
+}
+
+pub fn ranked(rows: &[Row], query: &str) -> Vec<usize> {
+    if query.is_empty() {
+        return (0..rows.len()).collect();
+    }
+    let matcher = SkimMatcherV2::default().smart_case();
+    let mut matches = rows
+        .iter()
+        .enumerate()
+        .filter_map(|(i, row)| {
+            matcher
+                .fuzzy_match(&format!("{} {}", row.label, row.detail), query)
+                .map(|score| (i, score))
+        })
+        .collect::<Vec<_>>();
+    matches.sort_by(|(ia, a), (ib, b)| b.cmp(a).then(ia.cmp(ib)));
+    matches.into_iter().map(|(i, _)| i).collect()
+}
+
+pub fn is_pdf(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|s| s.eq_ignore_ascii_case("pdf"))
+}
+struct Batch {
+    paths: Vec<PathBuf>,
+    done: bool,
+    skipped: usize,
+}
+struct Scan {
+    receiver: Receiver<Batch>,
+    cancel: Arc<AtomicBool>,
+}
+impl Scan {
+    fn start(config: Files, ctx: egui::Context) -> Self {
+        let (sender, receiver) = mpsc::sync_channel(8);
+        let cancel = Arc::new(AtomicBool::new(false));
+        let stop = cancel.clone();
+        thread::spawn(move || {
+            let root = expand_home(&config.search_root);
+            let mut paths = Vec::new();
+            let mut skipped = 0;
+            let iter = walkdir::WalkDir::new(&root)
+                .follow_links(false)
+                .into_iter()
+                .filter_entry(|entry| {
+                    if entry.depth() == 0 {
+                        return true;
+                    }
+                    let name = entry.file_name().to_string_lossy();
+                    if !config.include_hidden && name.starts_with('.') {
+                        return false;
+                    }
+                    !entry.file_type().is_dir()
+                        || !config.exclude_dirs.iter().any(|excluded| {
+                            name == excluded.as_str()
+                                || entry
+                                    .path()
+                                    .strip_prefix(&root)
+                                    .is_ok_and(|p| p.starts_with(excluded))
+                        })
+                });
+            for entry in iter {
+                if stop.load(Ordering::Relaxed) {
+                    return;
+                }
+                match entry {
+                    Ok(entry) if entry.file_type().is_file() && is_pdf(entry.path()) => {
+                        paths.push(entry.into_path())
+                    }
+                    Err(_) => skipped += 1,
+                    _ => {}
+                }
+                if paths.len() >= 128 {
+                    if sender
+                        .send(Batch {
+                            paths: std::mem::take(&mut paths),
+                            done: false,
+                            skipped,
+                        })
+                        .is_err()
+                    {
+                        return;
+                    }
+                    ctx.request_repaint();
+                }
+            }
+            let _ = sender.send(Batch {
+                paths,
+                done: true,
+                skipped,
+            });
+            ctx.request_repaint();
+        });
+        Self { receiver, cancel }
+    }
+}
+impl Drop for Scan {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn fuzzy_results_keep_recency_when_empty() {
+        let rows = vec![
+            Row {
+                label: "Algebra.pdf".into(),
+                detail: "".into(),
+                target: Target::File("a".into()),
+            },
+            Row {
+                label: "Algorithms.pdf".into(),
+                detail: "".into(),
+                target: Target::File("b".into()),
+            },
+        ];
+        assert_eq!(ranked(&rows, ""), vec![0, 1]);
+        assert_eq!(ranked(&rows, "agrth"), vec![1]);
+        assert!(ranked(&rows, "zzzz").is_empty());
+    }
+}
