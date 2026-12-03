@@ -447,7 +447,8 @@ fn ranked_with_history(
     if query.is_empty() && !alphabetical {
         return (0..rows.len()).collect();
     }
-    let matcher = SkimMatcherV2::default().smart_case();
+    let matcher = SkimMatcherV2::default().ignore_case();
+    let query = query.to_lowercase();
     let mut matches = rows
         .iter()
         .enumerate()
@@ -455,7 +456,10 @@ fn ranked_with_history(
             let score = if query.is_empty() {
                 Some(0)
             } else {
-                matcher.fuzzy_match(&format!("{} {}", row.label, row.detail), query)
+                matcher.fuzzy_match(
+                    &format!("{} {}", row.label, row.detail).to_lowercase(),
+                    &query,
+                )
             };
             let bonus = match &row.target {
                 Target::File(path) => history.get(path).copied().unwrap_or(0),
@@ -484,6 +488,46 @@ pub fn is_pdf(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn fuzzy_file_matching_ignores_case_in_names_paths_and_ranking() {
+        let rows = [
+            ("Algorithms.pdf", "/home/reader/Downloads"),
+            ("ALGEBRA.PDF", "/home/reader/OneDrive/Lectures"),
+            ("\u{00dc}bungen.pdf", "/home/reader/\u{00dc}bersicht"),
+            ("unrelated.pdf", "/home/reader/Notes"),
+        ]
+        .map(|(name, directory)| Row {
+            label: name.into(),
+            detail: directory.into(),
+            target: Target::File(Path::new(directory).join(name)),
+        });
+        let history = history_scores(&[Recent {
+            path: "/home/reader/OneDrive/Lectures/ALGEBRA.PDF".into(),
+            title: "ALGEBRA.PDF".into(),
+            visits: 30,
+        }]);
+        for (query, expected) in [
+            ("AGRTH", vec![0]),
+            ("aGrTh", vec![0]),
+            ("ODR/LCT", vec![1]),
+            ("\u{00dc}BG", vec![2]),
+            ("\u{00fc}BG", vec![2]),
+            ("\u{00dc}BSCHT", vec![2]),
+            ("ZZZZZ", vec![]),
+        ] {
+            assert_eq!(ranked_with_history(&rows, query, &history, true), expected);
+        }
+        for alphabetical in [false, true] {
+            let lower = ranked_with_history(&rows, "alg", &history, alphabetical);
+            assert_eq!(lower.len(), 2);
+            for query in ["ALG", "Alg", "aLg"] {
+                assert_eq!(
+                    ranked_with_history(&rows, query, &history, alphabetical),
+                    lower
+                );
+            }
+        }
+    }
     #[test]
     fn finder_boosts_recent_and_frequent_files_but_never_includes_nonmatches() {
         let rows = ["algebra.pdf", "algorithms.pdf", "analysis.pdf", "other.pdf"].map(|name| Row {

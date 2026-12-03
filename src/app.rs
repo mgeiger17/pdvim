@@ -945,6 +945,12 @@ impl Pdvim {
                 repeating = *repeat;
             }
             if repeating {
+                if let Some(token) = input::token(event)
+                    && let Some(action @ (Action::NextPage | Action::PreviousPage)) =
+                        self.bindings.exact(std::slice::from_ref(&token))
+                {
+                    self.act(action, ctx);
+                }
                 continue;
             }
             if let Some(token) = input::token(event)

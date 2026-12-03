@@ -3,6 +3,7 @@ use crate::test_support::TestDir;
 mod history;
 mod links;
 mod live;
+mod navigation;
 mod rendering;
 
 fn frame(app: &mut Pdvim, ctx: &egui::Context, events: Vec<Event>, size: Vec2) -> egui::FullOutput {

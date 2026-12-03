@@ -195,7 +195,10 @@ page limited by the configured raster/GPU size, may still be scaled. Scanned
 PDFs also retain the resolution limits of their embedded images.
 
 `navigation.step` is the distance per `h/j/k/l` press in logical pixels;
-`scroll_speed` is the held-key speed in logical pixels per second. Existing
+`scroll_speed` is the held-key speed in logical pixels per second.
+`Ctrl+d`/`Ctrl+u` bindings repeat exact page jumps while held, using the operating
+system's key-repeat delay and rate and preserving the relative page position.
+Other discrete actions do not repeat automatically. Existing
 configuration values override new defaults, including the previous 48-pixel
 step. `appearance.show_toolbar` controls startup visibility; toggling it only
 affects the current window, without rewriting the configuration. `<Cmd-s>`
@@ -208,6 +211,9 @@ position, zoom and rotation. Setting an existing character replaces that mark.
 Position saves do not change recent-file order or visit counts; opening a file
 does. The PDF finder boosts recently and frequently opened files with bounded
 bonuses on top of fuzzy-match scores. Nonmatching files are still excluded.
+All picker queries are fuzzy and case-insensitive, including uppercase queries
+and accented names. Matching covers both the filename and the displayed path;
+capitalization does not change match scores.
 With an empty query, history ranks first, with alphabetical ties. The separate
 recent-file picker (`O`) keeps strict last-access order when unfiltered.
 Existing databases are migrated automatically; old entries start at one visit.

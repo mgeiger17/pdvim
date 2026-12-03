@@ -12,7 +12,8 @@ renderer. Document rendering must use the display's physical pixel density.
 - `h/j/k/l`: configurable discrete movement (80 logical pixels by default)
   on press, continuous movement on hold with configurable speed.
 - `Ctrl+d/u`: next/previous PDF page at the same relative vertical position,
-  including differently sized pages.
+  including differently sized pages. Holding either repeats page jumps at the
+  operating system's key-repeat rate.
 - `gg`/`G`: document start/end. `z`: align the most visible page and fit height.
 - `+`/`-`: zoom. `_`: fit width. `|`: fit height. Both fit commands choose the
   previously most visible page and align its top with the viewport.
@@ -30,7 +31,8 @@ renderer. Document rendering must use the display's physical pixel density.
 - `o`: integrated file explorer. `O`: fuzzy recent files, most recent first
   when the query is empty.
 - `Ctrl+o`: background PDF discovery under the home directory with fuzzy
-  filtering in the common picker. Boost frequently/recently opened files without
+  case-insensitive filtering of filenames and paths in the common picker.
+  Boost frequently/recently opened files without
   including nonmatches. No terminal subprocess is required.
 - Start with the home PDF finder when no document is supplied.
 - Exclude home media folders and known macOS privacy-protected folders before
