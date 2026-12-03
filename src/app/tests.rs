@@ -320,6 +320,10 @@ fn startup_finder_toolbar_preferences_and_custom_navigation() {
     assert!(app.viewport.top() < visible_top);
     assert!(app.picker.as_ref().unwrap().query.is_empty());
     special(&mut app, &ctx, Key::Escape, egui::Modifiers::NONE);
+    press(&mut app, &ctx, " ");
+    press(&mut app, &ctx, "b");
+    assert_eq!(app.message.as_ref().unwrap().0, "No PDF open");
+    assert!(app.browser_result.is_none());
     special(&mut app, &ctx, Key::S, modifiers);
     assert!(app.config.appearance.show_toolbar);
     app.sizes = vec![PageSize {

@@ -55,6 +55,7 @@ For a custom installation, set `PDVIM_PDFIUM` or pass `--pdfium /path/to/library
 | `Ctrl+o` | Fuzzy PDF finder under `~` |
 | `t` | New independent window with PDF finder |
 | `Space Tab` | Load the previous file in the current window |
+| `Space b` | Open the current PDF in the default browser |
 | `Space t` | PDF table of contents |
 | `m` then a character | Set/replace a global bookmark |
 | Backtick then a character | Jump to a global bookmark |
@@ -76,6 +77,10 @@ tooltips without hiding the bottom status line.
 The table of contents uses the PDF's embedded outline. A printed contents page
 alone does not provide navigation entries. The picker reports when no embedded
 table of contents is available and refreshes if the PDF is still loading.
+
+Opening in a browser passes a local `file:` URL, without uploading the PDF or
+starting a web server. On Linux, browser discovery also respects `BROWSER`.
+Whether PDFs are displayed inline or downloaded depends on the browser settings.
 
 Text search is literal, wraps around the document, and uses smart case: lowercase
 queries ignore case; a query containing uppercase is case-sensitive. `n` follows
@@ -103,6 +108,7 @@ hold_delay_ms = 180
 
 [keys]
 toggle_toolbar = ["<Cmd-s>"]
+open_in_browser = ["<Space> b"]
 fit_width = ["_"]
 table_of_contents = ["<Space> t"]
 

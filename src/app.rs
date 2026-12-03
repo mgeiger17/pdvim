@@ -89,6 +89,7 @@ pub struct Pdvim {
     matches: Vec<Match>,
     current_match: Option<usize>,
     message: Option<(String, Instant)>,
+    browser_result: Option<std::sync::mpsc::Receiver<std::io::Result<()>>>,
     frame: u64,
     last_save: Instant,
     screenshot_requested: bool,
@@ -167,6 +168,7 @@ impl Pdvim {
             matches: vec![],
             current_match: None,
             message: None,
+            browser_result: None,
             frame: 0,
             last_save: Instant::now(),
             screenshot_requested: false,
@@ -283,6 +285,23 @@ impl Pdvim {
         )));
     }
     fn receive(&mut self, ctx: &egui::Context) {
+        if let Some(receiver) = &self.browser_result {
+            use std::sync::mpsc::TryRecvError;
+            match receiver.try_recv() {
+                Ok(result) => {
+                    self.browser_result = None;
+                    match result {
+                        Ok(()) => self.notify("Opened PDF in browser"),
+                        Err(error) => self.notify(format!("Cannot open browser: {error}")),
+                    }
+                }
+                Err(TryRecvError::Disconnected) => {
+                    self.browser_result = None;
+                    self.notify("Browser launcher stopped unexpectedly");
+                }
+                Err(TryRecvError::Empty) => {}
+            }
+        }
         for response in self.worker.receiver.try_iter().collect::<Vec<_>>() {
             match response {
                 Response::Opened { id, metadata } if id == self.doc_id => {
@@ -617,6 +636,18 @@ impl Pdvim {
                 Err(e) => self.notify(format!("Cannot load history: {e}")),
             },
             Action::FindPdf => self.picker = Some(Picker::files(&self.config.files, ctx.clone())),
+            Action::OpenInBrowser => {
+                if self.browser_result.is_some() {
+                    self.notify("Browser launch in progress");
+                } else if let Some(path) = &self.path {
+                    match crate::browser::open(path, ctx.clone()) {
+                        Ok(receiver) => self.browser_result = Some(receiver),
+                        Err(error) => self.notify(format!("Cannot open browser: {error:#}")),
+                    }
+                } else {
+                    self.notify("No PDF open");
+                }
+            }
             Action::NewWindow => {
                 match std::env::current_exe().and_then(|exe| {
                     let mut command = Command::new(exe);

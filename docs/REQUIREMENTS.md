@@ -31,6 +31,7 @@ renderer. Document rendering must use the display's physical pixel density.
   `M` for a list, `db{char}` for deletion with a list of assigned characters.
 - `Space t`: searchable hierarchical PDF outline; Enter navigates to its
   destination. No generated table of contents when a PDF has no outline.
+- `Space b`: open the current local PDF in the default web browser.
 - `r`/`R`: rotate every displayed page clockwise/counterclockwise. Never modify
   the source PDF.
 - A Vim-like bottom status line: current page/total pages and file title.

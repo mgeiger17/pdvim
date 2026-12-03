@@ -433,6 +433,7 @@ impl Pdvim {
                             Action::SetBookmark,
                             Action::TableOfContents,
                             Action::OpenFile,
+                            Action::OpenInBrowser,
                             Action::ToggleToolbar,
                         ] {
                             if ui.button(action.title()).clicked() {

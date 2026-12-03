@@ -1807,7 +1807,9 @@ dependencies = [
  "rusqlite",
  "serde",
  "toml",
+ "url",
  "walkdir",
+ "webbrowser",
 ]
 
 [[package]]
