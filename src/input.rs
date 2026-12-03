@@ -29,7 +29,7 @@ pub fn parse_sequence(s: &str) -> Result<Vec<String>> {
         let modified = ["<C-", "<Cmd-"].iter().any(|prefix| {
             key.strip_prefix(prefix)
                 .and_then(|s| s.strip_suffix('>'))
-                .is_some_and(|s| s.len() == 1 && s.as_bytes()[0].is_ascii_lowercase())
+                .is_some_and(|s| s == "," || (s.len() == 1 && s.as_bytes()[0].is_ascii_lowercase()))
         });
         if key.chars().count() != 1 && !special.contains(&key.as_str()) && !modified {
             bail!("Unsupported key notation: {key}");
@@ -151,17 +151,16 @@ pub fn token(event: &Event) -> Option<String> {
             modifiers,
             ..
         } => {
-            if modifiers.mac_cmd && !modifiers.ctrl && !modifiers.alt {
-                let name = key.name().to_lowercase();
-                if name.len() == 1 {
-                    return Some(format!("<Cmd-{name}>"));
-                }
+            let name = if *key == Key::Comma {
+                ",".into()
+            } else {
+                key.name().to_lowercase()
+            };
+            if modifiers.mac_cmd && !modifiers.ctrl && !modifiers.alt && name.len() == 1 {
+                return Some(format!("<Cmd-{name}>"));
             }
-            if modifiers.ctrl && !modifiers.alt && !modifiers.mac_cmd {
-                let name = key.name().to_lowercase();
-                if name.len() == 1 {
-                    return Some(format!("<C-{name}>"));
-                }
+            if modifiers.ctrl && !modifiers.alt && !modifiers.mac_cmd && name.len() == 1 {
+                return Some(format!("<C-{name}>"));
             }
             if modifiers.alt && *key == Key::ArrowUp {
                 return Some("<Alt-Up>".into());
@@ -224,6 +223,8 @@ mod tests {
             "R",
             "<C-o>",
             "<Cmd-s>",
+            "<Cmd-,>",
+            "<C-,>",
             "<Space> <Tab>",
         ] {
             assert!(parse_sequence(key).is_ok());
@@ -243,5 +244,27 @@ mod tests {
         keys.insert("copy_selection".into(), vec!["<C-s>".into()]);
         assert!(Bindings::for_platform(&keys, false).is_err());
         assert!(Bindings::for_platform(&keys, true).is_ok());
+    }
+
+    #[test]
+    fn settings_shortcut_parses_and_dispatches_on_both_platforms() {
+        let keys = BTreeMap::from([("edit_config".into(), vec!["<Cmd-,>".into()])]);
+        for (mac, modifiers) in [
+            (true, eframe::egui::Modifiers::MAC_CMD),
+            (false, eframe::egui::Modifiers::CTRL),
+        ] {
+            let bindings = Bindings::for_platform(&keys, mac).unwrap();
+            let event = Event::Key {
+                key: Key::Comma,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers,
+            };
+            assert_eq!(
+                bindings.exact(&[token(&event).unwrap()]),
+                Some(Action::EditConfig)
+            );
+        }
     }
 }

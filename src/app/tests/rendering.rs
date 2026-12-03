@@ -2,6 +2,50 @@ use super::*;
 
 #[test]
 #[ignore = "requires PDFium; run sh scripts/fetch-pdfium.sh first"]
+fn goto_page_aligns_every_page_at_any_zoom_and_rotation() {
+    let dir = TestDir::new();
+    let launch = Launch {
+        config: dir.0.join("config.toml"),
+        data: dir.0.clone(),
+        pdfium: None,
+        file: Some(dir.pdf("goto.pdf")),
+        find: false,
+        screenshot: None,
+    };
+    let config = Config::load(&launch.config).unwrap();
+    let ctx = egui::Context::default();
+    let mut app = Pdvim::create(ctx.clone(), config, Store::open(&dir.0).unwrap(), launch);
+    wait(&mut app, &ctx, |app| !app.loading && app.sizes.len() == 3);
+    for rotation in 0..4 {
+        for zoom in [0.25, 1.0, 2.0] {
+            app.rotation = rotation;
+            app.set_zoom(zoom);
+            for page in [3, 1, 2] {
+                special(&mut app, &ctx, Key::G, egui::Modifiers::CTRL);
+                press(&mut app, &ctx, &page.to_string());
+                special(&mut app, &ctx, Key::Enter, egui::Modifiers::NONE);
+                assert!(app.page_prompt.is_none());
+                assert_eq!(app.rotation, rotation);
+                assert_eq!(app.zoom, zoom);
+                assert!((app.scroll.y - app.layout().pages[page - 1].top()).abs() < 0.01);
+                assert_eq!(app.scroll.x, 0.0);
+            }
+        }
+    }
+    for action in [Action::FitWidth, Action::FitHeight] {
+        app.act(action, &ctx);
+        frame(&mut app, &ctx, vec![], vec2(1100.0, 850.0));
+        let zoom = app.zoom;
+        special(&mut app, &ctx, Key::G, egui::Modifiers::CTRL);
+        press(&mut app, &ctx, "3");
+        special(&mut app, &ctx, Key::Enter, egui::Modifiers::NONE);
+        assert!((app.scroll.y - app.layout().pages[2].top()).abs() < 0.01);
+        assert!((app.zoom - zoom).abs() < 0.01);
+    }
+}
+
+#[test]
+#[ignore = "requires PDFium; run sh scripts/fetch-pdfium.sh first"]
 fn fit_shortcuts_align_the_previously_most_visible_page_to_the_top() {
     let dir = TestDir::new();
     let launch = Launch {

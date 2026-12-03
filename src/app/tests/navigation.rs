@@ -203,3 +203,46 @@ fn page_repeats_respect_modifiers_focus_modals_and_remapped_bindings() {
         "scrolling must keep its time-based hold behavior"
     );
 }
+
+#[test]
+fn goto_page_validates_input_cancels_and_blocks_document_shortcuts() {
+    let (_dir, ctx, mut app) = app();
+    app.scroll.y = app.layout().offset(2, 0.3);
+    frame(&mut app, &ctx, vec![], vec2(1100.0, 850.0));
+    let original = app.scroll;
+    special(&mut app, &ctx, Key::G, egui::Modifiers::CTRL);
+    assert!(app.page_prompt.is_some());
+    for query in ["", "0", "9", "-1", "1.5", "abc", "18446744073709551616"] {
+        app.page_prompt.as_mut().unwrap().query = query.into();
+        special(&mut app, &ctx, Key::Enter, egui::Modifiers::NONE);
+        assert!(app.page_prompt.is_some(), "invalid input accepted: {query}");
+        assert_eq!(app.scroll, original);
+        assert!(
+            app.message
+                .as_ref()
+                .unwrap()
+                .0
+                .contains("Enter a page number")
+        );
+    }
+    special(&mut app, &ctx, Key::D, egui::Modifiers::CTRL);
+    assert_eq!(app.scroll, original);
+    special(&mut app, &ctx, Key::Escape, egui::Modifiers::NONE);
+    assert!(app.page_prompt.is_none());
+    assert_eq!(app.scroll, original);
+
+    press(&mut app, &ctx, ":");
+    press(&mut app, &ctx, "go to page");
+    special(&mut app, &ctx, Key::Enter, egui::Modifiers::NONE);
+    assert!(app.picker.is_none());
+    assert!(app.page_prompt.is_some());
+    press(&mut app, &ctx, "4");
+    special(&mut app, &ctx, Key::Enter, egui::Modifiers::NONE);
+    assert!(app.page_prompt.is_none());
+    assert_eq!(app.scroll.y, app.layout().pages[3].top());
+
+    app.sizes.clear();
+    app.act(Action::GoToPage, &ctx);
+    assert!(app.page_prompt.is_none());
+    assert_eq!(app.message.as_ref().unwrap().0, "No PDF open");
+}

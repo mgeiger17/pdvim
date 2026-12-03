@@ -15,6 +15,9 @@ renderer. Document rendering must use the display's physical pixel density.
   including differently sized pages. Holding either repeats page jumps at the
   operating system's key-repeat rate.
 - `gg`/`G`: document start/end. `z`: align the most visible page and fit height.
+- `Ctrl+g`: Go to Page. Confirm a physical page number with Enter and align its
+  top with the viewport, preserving zoom and rotation. Reject invalid numbers;
+  Escape cancels without jumping.
 - `+`/`-`: zoom. `_`: fit width. `|`: fit height. Both fit commands choose the
   previously most visible page and align its top with the viewport.
 - Re-render at the current physical display size after zoom changes; discard
@@ -28,6 +31,7 @@ renderer. Document rendering must use the display's physical pixel density.
   the draft. Keep result navigation on Ctrl+n/Ctrl+p and make history keys
   configurable. Cancelled input and automatic live-reload searches are not saved.
 - `Edit Config`: open the active XDG/custom configuration in the system editor.
+  Default shortcut: Command+comma on macOS, Control+comma on Linux.
 - `o`: integrated file explorer. `O`: fuzzy recent files, most recent first
   when the query is empty.
 - `Ctrl+o`: background PDF discovery under the home directory with fuzzy

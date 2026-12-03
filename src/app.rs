@@ -48,6 +48,10 @@ struct SearchBar {
     focus: bool,
     history: InputHistory,
 }
+struct PagePrompt {
+    query: String,
+    focus: bool,
+}
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 struct TextPoint {
     page: usize,
@@ -90,6 +94,7 @@ pub struct Pdvim {
     selection: Option<(TextPoint, TextPoint)>,
     picker: Option<Picker>,
     search_bar: Option<SearchBar>,
+    page_prompt: Option<PagePrompt>,
     search_query: String,
     search_direction: i32,
     search_serial: u64,
@@ -180,6 +185,7 @@ impl Pdvim {
             selection: None,
             picker: None,
             search_bar: None,
+            page_prompt: None,
             search_query: String::new(),
             search_direction: 1,
             search_serial: 0,
@@ -283,6 +289,7 @@ impl Pdvim {
         self.searching = false;
         self.search_query.clear();
         self.search_bar = None;
+        self.page_prompt = None;
         self.picker = None;
         self.held = None;
         self.rotation = 0;
@@ -655,6 +662,16 @@ impl Pdvim {
             Action::ScrollDown => self.scroll.y += self.config.navigation.step,
             Action::NextPage => self.scroll.y = self.layout().relative_page(self.scroll.y, 1),
             Action::PreviousPage => self.scroll.y = self.layout().relative_page(self.scroll.y, -1),
+            Action::GoToPage => {
+                if self.sizes.is_empty() {
+                    self.notify("No PDF open");
+                } else {
+                    self.page_prompt = Some(PagePrompt {
+                        query: String::new(),
+                        focus: true,
+                    });
+                }
+            }
             Action::FirstPage => self.scroll.y = 0.0,
             Action::LastPage => {
                 self.scroll.y = (self.layout().height - self.viewport.height()).max(0.0)
@@ -844,7 +861,7 @@ impl Pdvim {
                 self.message = None;
             }
         }
-        if self.picker.is_some() || self.search_bar.is_some() {
+        if self.input_open() {
             self.held = None;
             self.sequence.clear();
         }
@@ -898,7 +915,7 @@ impl Pdvim {
                 self.held = None;
             }
         }
-        if self.picker.is_some() || self.search_bar.is_some() {
+        if self.input_open() {
             // A single-key toolbar toggle remains available inside input views.
             for event in &events {
                 if matches!(event, Event::Key { repeat: true, .. }) {
@@ -971,7 +988,7 @@ impl Pdvim {
                         started: time,
                     });
                 }
-                if self.picker.is_some() || self.search_bar.is_some() {
+                if self.input_open() {
                     // The opening keystroke must not become the picker's first query character.
                     ctx.input_mut(|i| i.events.clear());
                     break;
@@ -996,6 +1013,9 @@ impl Pdvim {
             ctx.request_repaint();
         }
     }
+    fn input_open(&self) -> bool {
+        self.picker.is_some() || self.search_bar.is_some() || self.page_prompt.is_some()
+    }
 }
 
 impl eframe::App for Pdvim {
@@ -1012,6 +1032,7 @@ impl eframe::App for Pdvim {
         self.toolbar(ctx);
         self.status(ctx);
         self.search_ui(ctx);
+        self.page_prompt_ui(ctx);
         self.document_ui(ctx);
         self.picker_ui(ctx);
         self.screenshot(ctx);

@@ -23,6 +23,7 @@ actions! {
     ScrollRight => ("scroll_right", "Scroll Right"),
     NextPage => ("next_page", "Next Page - Preserve Position"),
     PreviousPage => ("previous_page", "Previous Page - Preserve Position"),
+    GoToPage => ("goto_page", "Go to Page"),
     SearchForward => ("search_forward", "Search Forward"),
     SearchBackward => ("search_backward", "Search Backward"),
     NextMatch => ("next_match", "Next Search Match"),

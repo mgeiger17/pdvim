@@ -241,6 +241,72 @@ impl Pdvim {
             None => {}
         }
     }
+    pub(super) fn page_prompt_ui(&mut self, ctx: &egui::Context) {
+        let Some(prompt) = &mut self.page_prompt else {
+            return;
+        };
+        let mut accept = false;
+        let mut cancel = false;
+        for event in ctx.input(|input| input.events.clone()) {
+            if let Some(token) = input::token(&event) {
+                accept |= self.config.picker_keys["accept"].contains(&token);
+                cancel |= self.config.picker_keys["cancel"].contains(&token);
+            }
+        }
+        let mut open = true;
+        egui::Window::new("Go to Page")
+            .id(egui::Id::new("goto-page"))
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, -12.0])
+            .collapsible(false)
+            .resizable(false)
+            .default_width(320.0)
+            .open(&mut open)
+            .show(ctx, |ui| {
+                ui.horizontal_centered(|ui| {
+                    ui.label(format!("Page (1-{})", self.sizes.len()));
+                    let response = ui.add(
+                        egui::TextEdit::singleline(&mut prompt.query)
+                            .id_salt("page-number")
+                            .char_limit(20)
+                            .desired_width(100.0)
+                            .font(egui::TextStyle::Monospace),
+                    );
+                    if prompt.focus {
+                        response.request_focus();
+                        prompt.focus = false;
+                    }
+                    if tool(ui, icons::CHECK, "Go to Page", "") {
+                        accept = true;
+                    }
+                    if tool(ui, icons::X, "Cancel", "") {
+                        cancel = true;
+                    }
+                });
+            });
+        if cancel || !open {
+            self.page_prompt = None;
+        } else if accept {
+            let query = prompt.query.trim();
+            let page = query
+                .bytes()
+                .all(|byte| byte.is_ascii_digit())
+                .then(|| query.parse::<usize>().ok())
+                .flatten()
+                .filter(|&page| page > 0 && page <= self.sizes.len());
+            if let Some(page) = page {
+                self.scroll.y = self.layout().offset(page - 1, 0.0);
+                self.scroll.x = 0.0;
+                self.page_prompt = None;
+                self.message = None;
+            } else {
+                prompt.focus = true;
+                self.notify(format!(
+                    "Enter a page number from 1 to {}",
+                    self.sizes.len()
+                ));
+            }
+        }
+    }
     pub(super) fn document_ui(&mut self, ctx: &egui::Context) {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(color(&self.config.appearance.background).unwrap()))
@@ -272,7 +338,7 @@ impl Pdvim {
                 } else if resized && let Some(width) = self.fit_mode {
                     self.fit(width, false);
                 }
-                let active = self.picker.is_none() && self.search_bar.is_none();
+                let active = !self.input_open();
                 let response = ui.interact(
                     self.viewport,
                     ui.id().with("pdf-canvas"),

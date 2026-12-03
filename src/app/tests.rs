@@ -20,6 +20,7 @@ fn frame(app: &mut Pdvim, ctx: &egui::Context, events: Vec<Event>, size: Vec2) -
         app.toolbar(ctx);
         app.status(ctx);
         app.search_ui(ctx);
+        app.page_prompt_ui(ctx);
         app.document_ui(ctx);
         app.picker_ui(ctx);
     })
@@ -404,6 +405,20 @@ fn edit_config_is_searchable_and_uses_the_active_config_path() {
     special(&mut app, &ctx, Key::Enter, egui::Modifiers::NONE);
     assert!(app.picker.is_none());
     assert!(app.editor_result.is_none());
+    assert!(
+        app.message
+            .as_ref()
+            .unwrap()
+            .0
+            .contains("Cannot locate configuration file")
+    );
+    app.message = None;
+    let modifiers = if cfg!(target_os = "macos") {
+        egui::Modifiers::MAC_CMD
+    } else {
+        egui::Modifiers::CTRL
+    };
+    special(&mut app, &ctx, Key::Comma, modifiers);
     assert!(
         app.message
             .as_ref()

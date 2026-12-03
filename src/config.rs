@@ -259,7 +259,8 @@ mod tests {
         let config = toml::from_str::<Config>(DEFAULT_CONFIG).unwrap();
         config.validate().unwrap();
         assert_eq!(config.appearance.page_gap, 2.0);
-        assert!(config.keys["edit_config"].is_empty());
+        assert_eq!(config.keys["edit_config"], ["<Cmd-,>"]);
+        assert_eq!(config.keys["goto_page"], ["<C-g>"]);
         let mut config = config;
         config
             .keys

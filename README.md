@@ -52,6 +52,8 @@ For a custom installation, set `PDVIM_PDFIUM` or pass `--pdfium /path/to/library
 | --- | --- |
 | `h j k l` | Left, down, up, right; hold for continuous scrolling |
 | `Ctrl+d`, `Ctrl+u` | Next/previous PDF page, preserving relative position |
+| `Ctrl+g` | Go to Page: enter a physical page number, then Enter; align its top |
+| `Cmd+,` (macOS), `Ctrl+,` (Linux) | Edit Config |
 | `gg`, `G` | Document start/end |
 | `+`, `-` | Zoom in/out |
 | `_`, `\|` | Fit the most visible page to width/height and align its top |
@@ -124,7 +126,8 @@ The `Edit Config` command opens the actual configuration path, including a
 custom `--config` path. It uses the default text editor on macOS (`open -t`) and
 the desktop's TOML file association on Linux (`xdg-open`); launch failures appear
 in the status line. No terminal editor is spawned inside the graphical viewer.
-It has no default shortcut; assign one with `[keys] edit_config = ["<Space> e"]`.
+Its default shortcut is `Cmd+,` on macOS and `Ctrl+,` on Linux. Override it with
+`[keys] edit_config = ["<Space> e"]`, or use an empty array to disable it.
 
 ```toml
 [appearance]
@@ -149,6 +152,8 @@ open_in_browser = ["<Space> b"]
 copy_file_path = ["<Space> p"]
 fit_width = ["_"]
 table_of_contents = ["<Space> t"]
+goto_page = ["<C-g>"]
+edit_config = ["<Cmd-,>"]
 
 [files]
 search_root = "~"
