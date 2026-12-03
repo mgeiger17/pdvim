@@ -4,6 +4,17 @@ A native Rust PDF reader for macOS and Linux. Vim-style navigation, sharp HiDPI
 rendering, independent document windows, and a consistent television-inspired
 picker for commands, files, bookmarks and outlines.
 
+## A Huge Thank You to Sioyek
+
+**pdvim would not exist without [Sioyek](https://sioyek.info/).** Its thoughtful,
+keyboard-first approach to reading and navigating PDFs is the central inspiration
+for this project. A huge thank you to Sioyek's creator, contributors and community
+for showing how powerful and enjoyable a PDF reader can be.
+
+Please explore and support the original project:
+[Sioyek on GitHub](https://github.com/ahrm/sioyek). pdvim is an independent project,
+not an official Sioyek release or an affiliated project.
+
 ## Build and Run
 
 Requires Rust 1.88 or newer, a C compiler, `curl`, and `tar`.
