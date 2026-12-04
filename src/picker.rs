@@ -192,13 +192,7 @@ impl Picker {
         self.dirty = false;
     }
     pub fn show(&mut self, ctx: &egui::Context, config: &Config) -> Option<Outcome> {
-        let recalled = self
-            .input_history
-            .as_mut()
-            .is_some_and(|history| history.handle(ctx, config, &mut self.query));
-        if recalled {
-            self.query_changed();
-        }
+        let mut recalled = false;
         self.update();
         let character_mode = matches!(
             self.kind,
@@ -208,6 +202,19 @@ impl Picker {
         let mut result = None;
         for event in &events {
             if let Some(token) = input::token(event) {
+                // Check the boundary per event so rapid key presses stay in order.
+                if self.input_history.as_mut().is_some_and(|history| {
+                    history.handle_token(&token, config, &mut self.query, self.selected == 0)
+                }) {
+                    recalled = true;
+                    self.query_changed();
+                    self.update();
+                    ctx.input_mut(|i| {
+                        i.events
+                            .retain(|e| input::token(e).as_ref() != Some(&token))
+                    });
+                    continue;
+                }
                 let command = config
                     .picker_keys
                     .iter()
@@ -488,6 +495,144 @@ pub fn is_pdf(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn history_picker(kind: Kind) -> Picker {
+        let rows = ["alpha.pdf", "beta.pdf", "gamma.pdf"]
+            .map(|name| Row {
+                label: name.into(),
+                detail: String::new(),
+                target: Target::File(name.into()),
+            })
+            .to_vec();
+        let mut picker = Picker::new(kind, "Test picker", rows);
+        picker.input_history = Some(InputHistory::new(vec!["pdf".into(), "alpha".into()]));
+        picker
+    }
+
+    fn picker_keys(
+        picker: &mut Picker,
+        ctx: &egui::Context,
+        config: &Config,
+        keys: &[(egui::Key, egui::Modifiers)],
+    ) {
+        let events = keys
+            .iter()
+            .flat_map(|&(key, modifiers)| {
+                [true, false].map(|pressed| egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers,
+                })
+            })
+            .collect();
+        let _ = ctx.run(
+            egui::RawInput {
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                assert!(picker.show(ctx, config).is_none());
+            },
+        );
+    }
+
+    #[test]
+    fn picker_history_starts_only_above_the_first_result() {
+        use egui::{Key::*, Modifiers};
+        let config: Config = toml::from_str(crate::config::DEFAULT_CONFIG).unwrap();
+        for kind in [Kind::Commands, Kind::Recent, Kind::Files, Kind::Explorer] {
+            let ctx = egui::Context::default();
+            let mut picker = history_picker(kind);
+            picker.query = "p".into();
+            for (key, selected, query) in [
+                (ArrowDown, 1, "p"),
+                (ArrowDown, 2, "p"),
+                (ArrowUp, 1, "p"),
+                (ArrowUp, 0, "p"),
+                (ArrowUp, 0, "pdf"),
+                (ArrowUp, 0, "alpha"),
+                (ArrowDown, 0, "pdf"),
+                (ArrowDown, 0, "p"),
+                (ArrowDown, 1, "p"),
+            ] {
+                picker_keys(&mut picker, &ctx, &config, &[(key, Modifiers::NONE)]);
+                assert_eq!(picker.selected, selected);
+                assert_eq!(picker.query, query);
+            }
+        }
+    }
+
+    #[test]
+    fn rapid_picker_keys_check_the_history_boundary_in_event_order() {
+        use egui::{Key::*, Modifiers};
+        let config: Config = toml::from_str(crate::config::DEFAULT_CONFIG).unwrap();
+        let ctx = egui::Context::default();
+        let mut picker = history_picker(Kind::Recent);
+        for (keys, selected, query) in [
+            (vec![ArrowDown, ArrowUp], 0, ""),
+            (vec![ArrowDown, ArrowDown], 2, ""),
+            (vec![ArrowUp, ArrowUp], 0, ""),
+            (vec![ArrowUp, ArrowUp], 0, "alpha"),
+            (vec![ArrowDown, ArrowDown, ArrowDown], 1, ""),
+        ] {
+            let keys: Vec<_> = keys.into_iter().map(|key| (key, Modifiers::NONE)).collect();
+            picker_keys(&mut picker, &ctx, &config, &keys);
+            assert_eq!(picker.selected, selected);
+            assert_eq!(picker.query, query);
+        }
+    }
+
+    #[test]
+    fn custom_history_keys_respect_the_boundary_but_active_history_stays_available() {
+        use egui::{Key::*, Modifiers};
+        let mut config: Config = toml::from_str(crate::config::DEFAULT_CONFIG).unwrap();
+        config
+            .history_keys
+            .insert("previous".into(), vec!["<C-g>".into()]);
+        let ctx = egui::Context::default();
+        let mut picker = history_picker(Kind::Recent);
+        for (key, modifiers, selected, query) in [
+            (ArrowDown, Modifiers::NONE, 1, ""),
+            (G, Modifiers::CTRL, 1, ""),
+            (ArrowUp, Modifiers::NONE, 0, ""),
+            (ArrowUp, Modifiers::NONE, 0, ""),
+            (G, Modifiers::CTRL, 0, "pdf"),
+            (N, Modifiers::CTRL, 1, "pdf"),
+            (G, Modifiers::CTRL, 0, "alpha"),
+            (ArrowDown, Modifiers::NONE, 0, "pdf"),
+            (N, Modifiers::CTRL, 1, "pdf"),
+            (ArrowDown, Modifiers::NONE, 0, ""),
+        ] {
+            picker_keys(&mut picker, &ctx, &config, &[(key, modifiers)]);
+            assert_eq!(picker.selected, selected);
+            assert_eq!(picker.query, query);
+        }
+    }
+
+    #[test]
+    fn empty_results_allow_recall_and_empty_history_keeps_arrow_navigation() {
+        use egui::{Key::*, Modifiers};
+        let config: Config = toml::from_str(crate::config::DEFAULT_CONFIG).unwrap();
+        let ctx = egui::Context::default();
+        let mut picker = history_picker(Kind::Recent);
+        picker.query = "no matching files".into();
+        picker_keys(&mut picker, &ctx, &config, &[]);
+        assert!(picker.filtered.is_empty());
+        picker_keys(&mut picker, &ctx, &config, &[(ArrowUp, Modifiers::NONE)]);
+        assert_eq!(picker.query, "pdf");
+        assert_eq!(picker.filtered.len(), 3);
+        for history in [None, Some(InputHistory::new(vec![]))] {
+            picker.input_history = history;
+            for (key, selected) in [(ArrowUp, 0), (ArrowDown, 1), (ArrowUp, 0)] {
+                picker_keys(&mut picker, &ctx, &config, &[(key, Modifiers::NONE)]);
+                assert_eq!(picker.selected, selected);
+                assert_eq!(picker.query, "pdf");
+            }
+        }
+    }
+
     #[test]
     fn fuzzy_file_matching_ignores_case_in_names_paths_and_ranking() {
         let rows = [

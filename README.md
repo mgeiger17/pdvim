@@ -175,11 +175,14 @@ rendered at the display's physical pixel density.
 PDF search (`/` and `?`), commands (`:`), and file queries each keep a separate
 history of the last ten distinct confirmed entries, shared across windows and
 restarts. In commands, the executed command's full name is saved, not the fuzzy
-abbreviation. `Up` starts with the newest entry; repeated `Up`/`Down` browse the
-history. `Down` past the newest entry restores the draft. Recalled text remains
+abbreviation. In pickers, arrows navigate results until `Up` is pressed while
+the first result is already selected (or no results match). This starts history
+with the newest entry; subsequent `Up`/`Down` browse history. PDF text search
+starts recall immediately with `Up`. `Down` past the newest entry restores the
+draft and normal result navigation. Recalled text remains
 editable, and only `Enter` or selecting a result confirms it. Cancelled and blank
 inputs are not saved. In pickers, `Ctrl+n`/`Ctrl+p` (or `Ctrl+j`/`Ctrl+k`) always
-select results; arrows select results when not consumed by history. TOC and
+select results, including while browsing history. TOC and
 bookmark lists keep their normal arrow navigation. The history is stored in the
 local `state.db`, not in the configuration file.
 

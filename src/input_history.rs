@@ -68,6 +68,23 @@ impl InputHistory {
         self.draft.clear();
     }
 
+    pub(crate) fn handle_token(
+        &mut self,
+        token: &str,
+        config: &Config,
+        query: &mut String,
+        allow_start: bool,
+    ) -> bool {
+        if self.cursor.is_none() && !allow_start {
+            return false;
+        }
+        let previous = config.history_keys["previous"]
+            .iter()
+            .any(|key| key == token);
+        let next = config.history_keys["next"].iter().any(|key| key == token);
+        (previous || next) && self.navigate(previous, query)
+    }
+
     /// Consume history keys before TextEdit or picker selection can handle them.
     pub(crate) fn handle(
         &mut self,
@@ -81,9 +98,7 @@ impl InputHistory {
                 let Some(token) = input::token(event) else {
                     return true;
                 };
-                let previous = config.history_keys["previous"].contains(&token);
-                let next = config.history_keys["next"].contains(&token);
-                if (previous || next) && self.navigate(previous, query) {
+                if self.handle_token(&token, config, query, true) {
                     changed = true;
                     false
                 } else {

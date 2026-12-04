@@ -90,7 +90,8 @@ accept = ["<Enter>"]
 cancel = ["<Esc>"]
 parent_directory = ["<Alt-Up>"]
 
-# History takes precedence over picker navigation when recalling saved input.
+# Up starts history only at the first result (or with no results).
+# Once recalling saved input, Up/Down browse history instead of results.
 # Ctrl+n / Ctrl+p always navigate results. Down restores the original draft.
 [history_keys]
 previous = ["<Up>"]

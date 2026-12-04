@@ -28,8 +28,10 @@ renderer. Document rendering must use the display's physical pixel density.
   selected text to the system clipboard. Input fields retain native text copying.
 - `:`: searchable commands with readable English names.
 - Keep the last ten distinct confirmed PDF searches, commands and file queries
-  in separate persistent histories. Up begins recall; Up/Down browse and restore
-  the draft. Keep result navigation on Ctrl+n/Ctrl+p and make history keys
+  in separate persistent histories. In pickers, Up begins recall only when the
+  first result is already selected or the result list is empty; otherwise arrows
+  navigate results. PDF search recalls immediately. Up/Down browse history and
+  restore the draft. Keep result navigation on Ctrl+n/Ctrl+p and make history keys
   configurable. Cancelled input and automatic live-reload searches are not saved.
 - `Edit Config`: open the active XDG/custom configuration in the system editor.
   Default shortcut: Command+comma on macOS, Control+comma on Linux.

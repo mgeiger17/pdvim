@@ -66,8 +66,11 @@ Opening a picker or search field disables document link activation.
 - `state`: transactional SQLite history, positions and global bookmarks.
 - `input_history`: shared draft-preserving history navigation for search, commands
   and file queries. Ten distinct confirmed entries per category persist in SQLite.
-  History consumes Up/Down before result selection; Ctrl+n/Ctrl+p still select
-  results. TOC and bookmark navigation is unchanged.
+  Pickers enter history only on Up at the first result or with no results;
+  otherwise arrows select results. Events are processed in order, including
+  multiple presses in one frame. Once in history, Up/Down browse until the draft
+  is restored. Ctrl+n/Ctrl+p still select results. PDF search recalls immediately;
+  TOC and bookmark navigation is unchanged.
 - `pdf`: a background worker owning PDFium; no PDF handles in the UI.
 - `live`: cancellable metadata-only file monitoring and change debouncing.
 - `picker`: the shared picker and cancellable directory discovery.
