@@ -1,0 +1,58 @@
+# Maintainer: mgeiger17
+pkgname=pdvim
+pkgver=0.2.9
+pkgrel=1
+pkgdesc='A keyboard-first, high-resolution PDF reader'
+arch=('x86_64')
+url='https://github.com/mgeiger17/pdvim'
+license=('MIT' 'BSD-3-Clause')
+depends=('glibc' 'gcc-libs' 'fontconfig' 'libx11' 'libxcursor' 'libxi'
+         'libxrandr' 'libxkbcommon' 'libglvnd' 'wayland' 'xdg-utils')
+makedepends=('rust' 'pkgconf')
+checkdepends=('desktop-file-utils')
+options=('!debug')
+
+_commit=217ab10176ed066d8c692e02c756eb0c6380903b
+_pdfium=8125
+source=("pdvim-${pkgver}.tar.gz::${url}/archive/${_commit}.tar.gz"
+        'pdvim.desktop')
+source_x86_64=("pdfium-linux-x64-${_pdfium}.tgz::https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F${_pdfium}/pdfium-linux-x64.tgz")
+noextract=("pdfium-linux-x64-${_pdfium}.tgz")
+sha256sums=('e749986964ca0cd157a9da8081870c10ad955a4065abf1983052def3e6fe1145'
+            '0100a47ea87ac7ecf2839c8f8d37afcfc8be552cff36f0a0f64185cb2d7d0293')
+sha256sums_x86_64=('e1c3ce6e270cb5e0c20816b379ad9f2c1309972697c505f508de92bf5e7d6659')
+
+prepare() {
+    cd "${srcdir}/pdvim-${_commit}"
+    mkdir -p vendor/pdfium
+    tar -xzf "${srcdir}/pdfium-linux-x64-${_pdfium}.tgz" -C vendor/pdfium
+    cargo fetch --locked
+}
+
+build() {
+    cd "${srcdir}/pdvim-${_commit}"
+    cargo build --frozen --release
+}
+
+check() {
+    cd "${srcdir}/pdvim-${_commit}"
+    cargo test --frozen -- --include-ignored
+    target/release/pdvim --check
+    desktop-file-validate "${srcdir}/pdvim.desktop"
+}
+
+package() {
+    cd "${srcdir}/pdvim-${_commit}"
+    # Keep the matching engine private and beside the resolved executable.
+    install -Dm755 target/release/pdvim "${pkgdir}/usr/lib/pdvim/pdvim"
+    install -Dm755 vendor/pdfium/lib/libpdfium.so "${pkgdir}/usr/lib/pdvim/libpdfium.so"
+    install -dm755 "${pkgdir}/usr/bin"
+    ln -s ../lib/pdvim/pdvim "${pkgdir}/usr/bin/pdvim"
+    install -Dm644 "${srcdir}/pdvim.desktop" "${pkgdir}/usr/share/applications/pdvim.desktop"
+    install -Dm644 README.md "${pkgdir}/usr/share/doc/pdvim/README.md"
+    install -Dm644 config/default.toml "${pkgdir}/usr/share/doc/pdvim/default.toml"
+    install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/pdvim/LICENSE"
+    install -Dm644 vendor/pdfium/LICENSE "${pkgdir}/usr/share/licenses/pdvim/PDFium-LICENSE"
+    install -dm755 "${pkgdir}/usr/share/licenses/pdvim/pdfium-third-party"
+    install -m644 vendor/pdfium/licenses/* "${pkgdir}/usr/share/licenses/pdvim/pdfium-third-party/"
+}

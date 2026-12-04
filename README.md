@@ -46,6 +46,36 @@ bindings. It supports macOS and glibc-based Linux on x86-64 and ARM64. The share
 library and its upstream licenses stay in `vendor/pdfium/`, outside Git.
 For a custom installation, set `PDVIM_PDFIUM` or pass `--pdfium /path/to/library`.
 
+### Arch Linux
+
+On Arch Linux x86_64, build and install the pacman package from this repository:
+
+```sh
+sudo pacman -Syu --needed base-devel rust git
+git clone https://github.com/mgeiger17/pdvim.git
+cd pdvim/packaging/arch
+makepkg -si
+```
+
+Run `makepkg` as your normal user, not root. It installs missing dependencies,
+verifies the pinned pdvim and PDFium source checksums, runs the test suite, and
+builds the package. This is a repository-provided PKGBUILD, not an AUR listing.
+Both Wayland and X11 are enabled. An OpenGL-capable graphics driver is required.
+The matching PDFium binary is bundled privately in `/usr/lib/pdvim`, including
+its licenses; no system PDFium package or environment variable is needed.
+
+Start `pdvim /absolute/path/to/document.pdf` or choose pdvim from your desktop's
+Open With menu. The package does not change your default PDF application.
+Configuration remains at `~/.config/pdvim/config.toml` (or under
+`$XDG_CONFIG_HOME`), with the same bindings and behavior as on macOS.
+Uninstall with `sudo pacman -Rns pdvim`; personal configuration and history remain.
+
+The Arch Linux CI workflow builds, tests and installs the package in a clean
+Arch container, then verifies PDFium loading without the build source tree.
+Its downloadable artifact is an installable `.pkg.tar.zst` package. The
+PKGBUILD pins release 0.2.9; maintainers must update the version, source commit
+and checksums together for a new release.
+
 ## Keyboard
 
 | Keys | Action |

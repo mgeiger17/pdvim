@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=pdvim
+GenericName=PDF Viewer
+Comment=Keyboard-first PDF reader
+Exec=pdvim %f
+TryExec=pdvim
+Icon=application-pdf
+Terminal=false
+Categories=Office;Viewer;
+MimeType=application/pdf;
+Keywords=PDF;Reader;Vim;
+StartupNotify=false
