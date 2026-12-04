@@ -1,0 +1,52 @@
+name: Arch Linux
+
+on:
+  push:
+    paths:
+      - 'packaging/arch/**'
+      - '.github/workflows/arch.yml'
+  pull_request:
+    paths:
+      - 'packaging/arch/**'
+      - '.github/workflows/arch.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    container: archlinux:base-devel
+    timeout-minutes: 30
+    steps:
+      - name: Install build and runtime dependencies
+        run: >-
+          pacman -Syu --noconfirm --needed git rust pkgconf desktop-file-utils
+          fontconfig libx11 libxcursor libxi libxrandr libxkbcommon libglvnd
+          wayland xdg-utils
+      - uses: actions/checkout@v5
+      - name: Prepare unprivileged build
+        run: |
+          useradd --create-home builder
+          install -d -o builder -g builder /tmp/pdvim-arch
+          cp packaging/arch/PKGBUILD packaging/arch/pdvim.desktop /tmp/pdvim-arch/
+          chown -R builder:builder /tmp/pdvim-arch
+      - name: Build and test package
+        run: runuser -u builder -- bash -c 'cd /tmp/pdvim-arch && makepkg --noconfirm --cleanbuild'
+      - name: Verify installed package without the source tree
+        run: |
+          pacman -U --noconfirm /tmp/pdvim-arch/pdvim-*.pkg.tar.zst
+          mv /tmp/pdvim-arch/src /tmp/pdvim-arch/checked-source
+          cd /tmp
+          runuser -u builder -- pdvim --version
+          runuser -u builder -- pdvim --check
+          desktop-file-validate /usr/share/applications/pdvim.desktop
+          test -s /usr/share/licenses/pdvim/PDFium-LICENSE
+          test -s /usr/share/licenses/pdvim/pdfium-third-party/pdfium.txt
+          pacman -Qkk pdvim
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pdvim-arch-x86_64
+          path: /tmp/pdvim-arch/pdvim-*.pkg.tar.zst
+          if-no-files-found: error
