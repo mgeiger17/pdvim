@@ -2,6 +2,58 @@ use super::*;
 
 #[test]
 #[ignore = "requires PDFium; run sh scripts/fetch-pdfium.sh first"]
+fn queued_page_images_upload_one_per_frame_and_scrolling_reuses_them() {
+    let dir = TestDir::new();
+    let launch = Launch {
+        config: dir.0.join("config.toml"),
+        data: dir.0.clone(),
+        pdfium: None,
+        file: Some(dir.pdf("smooth.pdf")),
+        find: false,
+        screenshot: None,
+    };
+    let config = Config::load(&launch.config).unwrap();
+    let ctx = egui::Context::default();
+    let mut app = Pdvim::create(ctx.clone(), config, Store::open(&dir.0).unwrap(), launch);
+    wait(&mut app, &ctx, |app| !app.loading && app.sizes.len() == 3);
+    app.set_zoom(0.25);
+    frame(&mut app, &ctx, vec![], vec2(1100.0, 850.0));
+    let until = Instant::now() + Duration::from_secs(10);
+    while !app.requested.is_empty() {
+        let before: HashSet<_> = app.textures.keys().copied().collect();
+        frame(&mut app, &ctx, vec![], vec2(1100.0, 850.0));
+        assert!(
+            app.textures
+                .keys()
+                .filter(|key| !before.contains(key))
+                .count()
+                <= 1
+        );
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let textures: HashMap<_, _> = app
+        .textures
+        .iter()
+        .map(|(key, page)| (*key, page.texture.id()))
+        .collect();
+    for offset in 0..200 {
+        app.scroll.y = offset as f32 * 0.173;
+        frame(&mut app, &ctx, vec![], vec2(1100.0, 850.0));
+        assert!(
+            app.requested.is_empty(),
+            "scrolling must not trigger another raster"
+        );
+        assert!(
+            app.textures
+                .iter()
+                .all(|(key, page)| textures.get(key) == Some(&page.texture.id()))
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires PDFium; run sh scripts/fetch-pdfium.sh first"]
 fn goto_page_aligns_every_page_at_any_zoom_and_rotation() {
     let dir = TestDir::new();
     let launch = Launch {

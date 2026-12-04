@@ -107,6 +107,8 @@ pub struct Pdvim {
     editor_result: Option<std::sync::mpsc::Receiver<std::io::Result<()>>>,
     frame: u64,
     last_save: Instant,
+    last_motion: Instant,
+    observed_view: (Vec2, f32, u8),
     screenshot_requested: bool,
     started: Instant,
 }
@@ -198,6 +200,8 @@ impl Pdvim {
             editor_result: None,
             frame: 0,
             last_save: Instant::now(),
+            last_motion: Instant::now(),
+            observed_view: (Vec2::ZERO, 1.0, 0),
             screenshot_requested: false,
             started: Instant::now(),
         };
@@ -240,6 +244,25 @@ impl Pdvim {
             self.notify(format!("Cannot save reading position: {e}"));
         }
         self.last_save = Instant::now();
+    }
+    fn autosave(&mut self, ctx: &egui::Context) {
+        let view = (self.scroll, self.zoom, self.rotation);
+        if view != self.observed_view
+            || self.held.is_some()
+            || ctx
+                .input(|input| input.pointer.any_down() || input.smooth_scroll_delta != Vec2::ZERO)
+        {
+            self.last_motion = Instant::now();
+            self.observed_view = view;
+        }
+        if self.last_save.elapsed() > Duration::from_secs(2) {
+            let delay = Duration::from_millis(250).saturating_sub(self.last_motion.elapsed());
+            if delay.is_zero() {
+                self.save();
+            } else {
+                ctx.request_repaint_after(delay);
+            }
+        }
     }
     fn open(&mut self, path: PathBuf, position: Option<Position>, ctx: &egui::Context) {
         let timer = crate::diagnostics::LoadTimer::new("open");
@@ -316,6 +339,9 @@ impl Pdvim {
         )));
     }
     fn receive(&mut self, ctx: &egui::Context) {
+        if ctx.current_pass_index() != 0 {
+            return;
+        }
         if let Some(receiver) = &self.editor_result {
             use std::sync::mpsc::TryRecvError;
             match receiver.try_recv() {
@@ -350,7 +376,7 @@ impl Pdvim {
                 Err(TryRecvError::Empty) => {}
             }
         }
-        for response in self.worker.receiver.try_iter().collect::<Vec<_>>() {
+        while let Ok(response) = self.worker.receiver.try_recv() {
             match response {
                 Response::Reloaded {
                     id,
@@ -395,10 +421,9 @@ impl Pdvim {
                 Response::RenderSkipped(key) if key.document == self.doc_id => {
                     self.requested.remove(&key);
                 }
-                Response::Image { key, size, rgba } if key.document == self.doc_id => {
+                Response::Image { key, image } if key.document == self.doc_id => {
                     self.requested.remove(&key);
-                    let bytes = rgba.len();
-                    let image = egui::ColorImage::from_rgba_unmultiplied(size, &rgba);
+                    let bytes = image.pixels.len() * std::mem::size_of::<Color32>();
                     let texture = ctx.load_texture(
                         format!(
                             "pdf-{}-{}-{}x{}",
@@ -415,6 +440,10 @@ impl Pdvim {
                             touched: self.frame,
                         },
                     );
+                    // Upload at most one page per frame; a burst of completed
+                    // high-resolution rasters must not stall continuous scrolling.
+                    ctx.request_repaint();
+                    break;
                 }
                 Response::Links { id, page, links } if id == self.doc_id => {
                     self.links_requested.remove(&page);
@@ -1036,9 +1065,7 @@ impl eframe::App for Pdvim {
         self.document_ui(ctx);
         self.picker_ui(ctx);
         self.screenshot(ctx);
-        if self.last_save.elapsed() > Duration::from_secs(2) {
-            self.save();
-        }
+        self.autosave(ctx);
         if ctx.input(|i| i.viewport().close_requested()) {
             self.save();
         }

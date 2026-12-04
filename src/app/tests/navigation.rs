@@ -246,3 +246,72 @@ fn goto_page_validates_input_cancels_and_blocks_document_shortcuts() {
     assert!(app.page_prompt.is_none());
     assert_eq!(app.message.as_ref().unwrap().0, "No PDF open");
 }
+
+#[test]
+fn held_scrolling_is_not_applied_twice_when_layout_requests_another_pass() {
+    let (_dir, ctx, mut app) = app();
+    keyboard_frame(
+        &mut app,
+        &ctx,
+        vec![
+            key_event(Key::J, true, egui::Modifiers::NONE),
+            Event::Text("j".into()),
+        ],
+        true,
+    );
+    let before = app.scroll.y;
+    let _ = ctx.run(
+        egui::RawInput {
+            time: Some(0.3),
+            ..Default::default()
+        },
+        |ctx| {
+            app.keyboard(ctx);
+            if ctx.current_pass_index() == 0 {
+                ctx.request_discard("exercise repeated layout");
+            }
+        },
+    );
+    let distance = app.scroll.y - before;
+    assert!(
+        distance <= app.config.navigation.scroll_speed * 0.05 + 0.01,
+        "scroll applied twice: {distance}"
+    );
+}
+
+#[test]
+fn autosave_waits_for_motion_to_stop_but_explicit_save_is_immediate() {
+    let (dir, ctx, mut app) = app();
+    let path = dir.0.join("position.pdf");
+    app.path = Some(path.clone());
+    app.store.visit(&path, "Position").unwrap();
+    let old = Instant::now() - Duration::from_secs(3);
+    app.last_save = old;
+    app.last_motion = old;
+    app.scroll.y = 450.0;
+    app.autosave(&ctx);
+    assert_eq!(app.last_save, old);
+    assert_eq!(
+        app.store.position(&path).unwrap(),
+        Some(Position::default())
+    );
+
+    app.last_motion = old;
+    app.held = Some(Held {
+        key: Key::J,
+        action: Action::ScrollDown,
+        started: 0.0,
+    });
+    app.autosave(&ctx);
+    assert_eq!(app.last_save, old);
+    app.held = None;
+    app.last_motion = Instant::now() - Duration::from_millis(300);
+    app.autosave(&ctx);
+    assert!(app.last_save > old);
+    assert_eq!(app.store.position(&path).unwrap(), Some(app.position()));
+
+    app.scroll.y = 600.0;
+    app.last_motion = Instant::now();
+    app.save();
+    assert_eq!(app.store.position(&path).unwrap(), Some(app.position()));
+}

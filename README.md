@@ -200,6 +200,12 @@ skips queued work for obsolete sizes or pages no longer visible. A temporary cac
 page limited by the configured raster/GPU size, may still be scaled. Scanned
 PDFs also retain the resolution limits of their embedded images.
 
+Page pixels are prepared for display on the PDF worker, not on the UI thread.
+At most one newly rendered page is uploaded per frame to avoid upload bursts
+while scrolling. Automatic reading-position saves wait for a 250 ms pause in
+scrolling, zooming or dragging; switching documents and closing still save
+immediately.
+
 `navigation.step` is the distance per `h/j/k/l` press in logical pixels;
 `scroll_speed` is the held-key speed in logical pixels per second.
 `Ctrl+d`/`Ctrl+u` bindings repeat exact page jumps while held, using the operating

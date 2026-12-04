@@ -96,8 +96,7 @@ pub enum Response {
     },
     Image {
         key: RenderKey,
-        size: [usize; 2],
-        rgba: Vec<u8>,
+        image: egui::ColorImage,
     },
     Text {
         id: u64,
@@ -330,7 +329,15 @@ impl Worker {
                                     continue;
                                 }
                                 match result {
-                                    Ok((size, rgba)) => send(Response::Image { key, size, rgba }),
+                                    Ok((size, rgba)) => {
+                                        let image =
+                                            egui::ColorImage::from_rgba_unmultiplied(size, &rgba);
+                                        if wanted(&key) {
+                                            send(Response::Image { key, image });
+                                        } else {
+                                            send(Response::RenderSkipped(key));
+                                        }
+                                    }
                                     Err(e) => send(Response::Error {
                                         id: current,
                                         message: format!("Page {}: {e}", key.page + 1),
@@ -735,10 +742,10 @@ mod tests {
         assert!(matches!(next(), Response::Opened { .. }));
         assert!(matches!(next(), Response::RenderSkipped(key) if key == obsolete));
         match next() {
-            Response::Image { key, size, rgba } => {
+            Response::Image { key, image } => {
                 assert_eq!(key, current);
-                assert_eq!(size, [240, 320]);
-                assert!(rgba.as_chunks::<4>().0.iter().any(|p| p[0] < 128));
+                assert_eq!(image.size, [240, 320]);
+                assert!(image.pixels.iter().any(|pixel| pixel.r() < 128));
             }
             _ => panic!("expected current raster"),
         }
@@ -774,13 +781,12 @@ mod tests {
             {
                 Response::Image {
                     key: rendered,
-                    size,
-                    rgba,
+                    image,
                 } => {
                     assert_eq!(rendered, key);
-                    assert_eq!(size, [width as usize, height as usize]);
-                    assert_eq!(rgba.len(), size[0] * size[1] * 4);
-                    assert!(rgba.as_chunks::<4>().0.iter().any(|p| p[0] < 128));
+                    assert_eq!(image.size, [width as usize, height as usize]);
+                    assert_eq!(image.pixels.len(), image.size[0] * image.size[1]);
+                    assert!(image.pixels.iter().any(|pixel| pixel.r() < 128));
                 }
                 _ => panic!("expected a rendered page"),
             }
