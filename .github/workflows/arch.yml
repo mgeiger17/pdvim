@@ -36,7 +36,9 @@ jobs:
         run: runuser -u builder -- bash -c 'cd /tmp/pdvim-arch && makepkg --noconfirm --cleanbuild'
       - name: Verify installed package without the source tree
         run: |
-          pacman -U --noconfirm /tmp/pdvim-arch/pdvim-*.pkg.tar.zst
+          # The container excludes documentation by default; verify a full install.
+          sed '/^[[:space:]]*NoExtract[[:space:]]*=/d' /etc/pacman.conf > /tmp/pdvim-pacman.conf
+          pacman --config /tmp/pdvim-pacman.conf -U --noconfirm /tmp/pdvim-arch/pdvim-*.pkg.tar.zst
           mv /tmp/pdvim-arch/src /tmp/pdvim-arch/checked-source
           cd /tmp
           runuser -u builder -- pdvim --version
