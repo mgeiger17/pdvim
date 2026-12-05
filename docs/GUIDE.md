@@ -74,7 +74,7 @@ The Arch Linux CI workflow builds, tests and installs the package in a clean
 Arch container, then verifies PDFium loading without the build source tree
 and starts the installed GUI on a virtual X11 display.
 Its downloadable artifact is an installable `.pkg.tar.zst` package. The
-PKGBUILD pins release 0.2.9; maintainers must update the version, source commit
+PKGBUILD pins release 0.3.0; maintainers must update the version, source commit
 and checksums together for a new release.
 
 ## Keyboard
