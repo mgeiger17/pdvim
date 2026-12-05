@@ -46,6 +46,8 @@ jobs:
           desktop-file-validate /usr/share/applications/pdvim.desktop
           test -s /usr/share/licenses/pdvim/PDFium-LICENSE
           test -s /usr/share/licenses/pdvim/pdfium-third-party/pdfium.txt
+          test -s /usr/share/doc/pdvim/docs/GUIDE.md
+          test -s /usr/share/doc/pdvim/config/default.toml
           pacman -Qkk pdvim
       - name: Start installed GUI under X11
         run: |

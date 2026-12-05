@@ -1,7 +1,7 @@
 # Maintainer: mgeiger17
 pkgname=pdvim
-pkgver=0.2.9
-pkgrel=2
+pkgver=0.3.0
+pkgrel=1
 pkgdesc='A keyboard-first, high-resolution PDF reader'
 arch=('x86_64')
 url='https://github.com/mgeiger17/pdvim'
@@ -14,13 +14,13 @@ checkdepends=('desktop-file-utils')
 # Cargo still applies the project's own Rust thin-LTO release profile.
 options=('!debug' '!lto')
 
-_commit=217ab10176ed066d8c692e02c756eb0c6380903b
+_commit=8fc47f43277356ed8a2e5c8136329bd9b5d8e662
 _pdfium=8125
 source=("pdvim-${pkgver}.tar.gz::${url}/archive/${_commit}.tar.gz"
         'pdvim.desktop')
 source_x86_64=("pdfium-linux-x64-${_pdfium}.tgz::https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F${_pdfium}/pdfium-linux-x64.tgz")
 noextract=("pdfium-linux-x64-${_pdfium}.tgz")
-sha256sums=('e749986964ca0cd157a9da8081870c10ad955a4065abf1983052def3e6fe1145'
+sha256sums=('9ca566d7228538cabc35df337c8e48fd690c2f4aa37876da97574abf8c08e28b'
             '0100a47ea87ac7ecf2839c8f8d37afcfc8be552cff36f0a0f64185cb2d7d0293')
 sha256sums_x86_64=('e1c3ce6e270cb5e0c20816b379ad9f2c1309972697c505f508de92bf5e7d6659')
 
@@ -52,7 +52,9 @@ package() {
     ln -s ../lib/pdvim/pdvim "${pkgdir}/usr/bin/pdvim"
     install -Dm644 "${srcdir}/pdvim.desktop" "${pkgdir}/usr/share/applications/pdvim.desktop"
     install -Dm644 README.md "${pkgdir}/usr/share/doc/pdvim/README.md"
-    install -Dm644 config/default.toml "${pkgdir}/usr/share/doc/pdvim/default.toml"
+    install -Dm644 config/default.toml "${pkgdir}/usr/share/doc/pdvim/config/default.toml"
+    install -dm755 "${pkgdir}/usr/share/doc/pdvim/docs"
+    install -m644 docs/*.md "${pkgdir}/usr/share/doc/pdvim/docs/"
     install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/pdvim/LICENSE"
     install -Dm644 vendor/pdfium/LICENSE "${pkgdir}/usr/share/licenses/pdvim/PDFium-LICENSE"
     install -dm755 "${pkgdir}/usr/share/licenses/pdvim/pdfium-third-party"
