@@ -23,8 +23,8 @@ jobs:
       - name: Install build and runtime dependencies
         run: >-
           pacman -Syu --noconfirm --needed git rust pkgconf desktop-file-utils
-          fontconfig libx11 libxcursor libxi libxrandr libxkbcommon libglvnd
-          wayland xdg-utils
+          fontconfig libx11 libxcursor libxi libxrandr libxkbcommon libxkbcommon-x11
+          libglvnd wayland xdg-utils mesa xorg-server-xvfb xorg-xauth
       - uses: actions/checkout@v5
       - name: Prepare unprivileged build
         run: |
@@ -45,8 +45,16 @@ jobs:
           test -s /usr/share/licenses/pdvim/PDFium-LICENSE
           test -s /usr/share/licenses/pdvim/pdfium-third-party/pdfium.txt
           pacman -Qkk pdvim
+      - name: Start installed GUI under X11
+        run: |
+          runuser -u builder -- env LIBGL_ALWAYS_SOFTWARE=1 \
+            xvfb-run -a -s '-screen 0 1280x800x24' \
+            timeout 60s pdvim --screenshot /tmp/pdvim-arch/x11.png
+          test -s /tmp/pdvim-arch/x11.png
       - uses: actions/upload-artifact@v4
         with:
           name: pdvim-arch-x86_64
-          path: /tmp/pdvim-arch/pdvim-*.pkg.tar.zst
+          path: |
+            /tmp/pdvim-arch/pdvim-*.pkg.tar.zst
+            /tmp/pdvim-arch/x11.png
           if-no-files-found: error

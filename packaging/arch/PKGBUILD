@@ -1,16 +1,18 @@
 # Maintainer: mgeiger17
 pkgname=pdvim
 pkgver=0.2.9
-pkgrel=1
+pkgrel=2
 pkgdesc='A keyboard-first, high-resolution PDF reader'
 arch=('x86_64')
 url='https://github.com/mgeiger17/pdvim'
 license=('MIT' 'BSD-3-Clause')
 depends=('glibc' 'gcc-libs' 'fontconfig' 'libx11' 'libxcursor' 'libxi'
-         'libxrandr' 'libxkbcommon' 'libglvnd' 'wayland' 'xdg-utils')
+         'libxrandr' 'libxkbcommon' 'libxkbcommon-x11' 'libglvnd' 'wayland' 'xdg-utils')
 makedepends=('rust' 'pkgconf')
 checkdepends=('desktop-file-utils')
-options=('!debug')
+# GCC LTO objects from bundled SQLite cannot be linked by Rust's LLVM linker.
+# Cargo still applies the project's own Rust thin-LTO release profile.
+options=('!debug' '!lto')
 
 _commit=217ab10176ed066d8c692e02c756eb0c6380903b
 _pdfium=8125
