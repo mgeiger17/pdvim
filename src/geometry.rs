@@ -51,7 +51,8 @@ impl Layout {
             .iter()
             .map(|s| {
                 let size = s.rotated(rotation) * zoom;
-                let rect = Rect::from_min_size(pos2((width - size.x) / 2.0, y), size);
+                let rect =
+                    Rect::from_min_size(pos2((viewport_width - size.x).max(0.0) / 2.0, y), size);
                 y += size.y + gap;
                 rect
             })
@@ -73,6 +74,11 @@ impl Layout {
             })
             .map(|(i, _)| i)
             .unwrap_or(0)
+    }
+    pub fn horizontal_limit(&self, offset: f32, viewport: Vec2) -> f32 {
+        self.pages
+            .get(self.most_visible(offset, viewport.y))
+            .map_or(0.0, |page| (page.width() - viewport.x).max(0.0))
     }
     pub fn position(&self, offset: f32) -> (usize, f32) {
         let page = self
@@ -161,6 +167,29 @@ pub fn page_raster_size(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn mixed_width_pages_are_centered_against_the_viewport_not_the_widest_page() {
+        let layout = Layout::new(
+            &[
+                PageSize {
+                    width: 600.0,
+                    height: 800.0,
+                },
+                PageSize {
+                    width: 1200.0,
+                    height: 800.0,
+                },
+            ],
+            1.0,
+            0,
+            2.0,
+            800.0,
+        );
+        assert_eq!(layout.pages[0].left(), 100.0);
+        assert_eq!(layout.pages[1].left(), 0.0);
+        assert_eq!(layout.horizontal_limit(0.0, vec2(800.0, 400.0)), 0.0);
+        assert_eq!(layout.horizontal_limit(802.0, vec2(800.0, 400.0)), 400.0);
+    }
     #[test]
     fn native_rasters_map_one_texel_to_one_display_pixel() {
         let page = Rect::from_min_size(pos2(17.13, -40.37), vec2(783.61, 1108.79));

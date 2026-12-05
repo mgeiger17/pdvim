@@ -30,6 +30,7 @@ impl Pdvim {
         self.requested.clear();
         self.failed_renders.clear();
         self.selection = None;
+        self.highlight_rects.clear();
     }
 
     pub(super) fn poll_reload(&mut self, ctx: &egui::Context) {
@@ -97,6 +98,7 @@ impl Pdvim {
         self.sizes = metadata.sizes;
         self.toc = metadata.toc;
         self.clear_page_data();
+        self.refresh_highlights();
         self.zoom = position.zoom;
         self.rotation = position.rotation;
         self.scroll = vec2(

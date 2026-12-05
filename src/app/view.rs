@@ -230,6 +230,9 @@ impl Pdvim {
                     self.scroll.y = self.layout().offset(page, fraction);
                     self.picker = None;
                 }
+                Target::Highlight { id, .. } => {
+                    self.select_highlight(id, kind == Kind::DeleteHighlight);
+                }
                 Target::Bookmark(b) => {
                     if kind == Kind::DeleteBookmark || kind == Kind::SetBookmark {
                         self.bookmark_character(b.key, kind, ctx);
@@ -363,10 +366,10 @@ impl Pdvim {
                     }
                 }
                 let layout = self.layout();
-                self.scroll.x = self
-                    .scroll
-                    .x
-                    .clamp(0.0, (layout.width - self.viewport.width()).max(0.0));
+                self.scroll.x = self.scroll.x.clamp(
+                    0.0,
+                    layout.horizontal_limit(self.scroll.y, self.viewport.size()),
+                );
                 // Allow the last page's relative position to be restored, even if it leaves blank space below.
                 let max_y = layout
                     .pages
@@ -383,8 +386,13 @@ impl Pdvim {
                     .iter()
                     .enumerate()
                     .filter_map(|(index, page)| {
+                        let page_shift = if page.width() <= self.viewport.width() {
+                            vec2(self.viewport.left(), shift.y)
+                        } else {
+                            shift
+                        };
                         let rect = geometry::pixel_aligned_page(
-                            page.translate(shift),
+                            page.translate(page_shift),
                             ctx.pixels_per_point(),
                         );
                         if rect.bottom() < self.viewport.top()
@@ -478,6 +486,15 @@ impl Pdvim {
                             page: index,
                         });
                     }
+                    let [red, green, blue, _] =
+                        color(&self.config.appearance.highlight).unwrap().to_array();
+                    for bounds in self.highlight_rects.get(&index).into_iter().flatten() {
+                        painter.rect_filled(
+                            geometry::screen_rect(*bounds, rect, self.rotation),
+                            0.0,
+                            Color32::from_rgba_unmultiplied(red, green, blue, 85),
+                        );
+                    }
                     for (match_index, found) in self
                         .matches
                         .iter()
@@ -569,6 +586,9 @@ impl Pdvim {
                     response.context_menu(|ui| {
                         for action in [
                             Action::CopySelection,
+                            Action::HighlightSelection,
+                            Action::ListHighlights,
+                            Action::DeleteHighlight,
                             Action::CopyFilePath,
                             Action::SearchForward,
                             Action::FitWidth,

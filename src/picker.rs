@@ -22,6 +22,7 @@ pub enum Target {
     Directory(PathBuf),
     Bookmark(Bookmark),
     Toc { page: usize, fraction: f32 },
+    Highlight { id: i64, page: usize },
 }
 #[derive(Clone)]
 pub struct Row {
@@ -40,6 +41,8 @@ pub enum Kind {
     GotoBookmark,
     SetBookmark,
     Toc,
+    Highlights,
+    DeleteHighlight,
 }
 impl Kind {
     pub(crate) fn history_kind(self) -> Option<HistoryKind> {

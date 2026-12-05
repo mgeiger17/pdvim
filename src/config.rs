@@ -33,6 +33,7 @@ pub struct Appearance {
     pub muted: String,
     pub accent: String,
     pub selection: String,
+    pub highlight: String,
     pub font_size: f32,
 }
 
@@ -121,6 +122,7 @@ impl Config {
             &a.muted,
             &a.accent,
             &a.selection,
+            &a.highlight,
         ] {
             color(c)?;
         }
@@ -259,8 +261,28 @@ mod tests {
         let config = toml::from_str::<Config>(DEFAULT_CONFIG).unwrap();
         config.validate().unwrap();
         assert_eq!(config.appearance.page_gap, 2.0);
-        assert_eq!(config.keys["edit_config"], ["<Cmd-,>"]);
+        assert_eq!(config.keys["edit_config"], ["<Space> c", "<Cmd-,>"]);
         assert_eq!(config.keys["goto_page"], ["<C-g>"]);
+        for mac in [false, true] {
+            let bindings = crate::input::Bindings::for_platform(&config.keys, mac).unwrap();
+            for (key, action) in [
+                ("f", Action::FindPdf),
+                ("o", Action::OpenFile),
+                ("r", Action::RecentFiles),
+                ("n", Action::NewWindow),
+                ("c", Action::EditConfig),
+                ("u", Action::ToggleToolbar),
+                ("h", Action::ListHighlights),
+                ("a", Action::HighlightSelection),
+                ("q", Action::CloseWindow),
+            ] {
+                assert_eq!(
+                    bindings.exact(&["<Space>".into(), key.into()]),
+                    Some(action)
+                );
+            }
+            assert_eq!(bindings.exact(&["q".into()]), Some(Action::CloseWindow));
+        }
         let mut config = config;
         config
             .keys

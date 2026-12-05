@@ -1,3 +1,4 @@
+mod highlights;
 mod reload;
 #[cfg(test)]
 mod tests;
@@ -11,7 +12,7 @@ use crate::{
     input_history::{HistoryKind, InputHistory},
     pdf::{Glyph, Link, Match, RenderKey, Request, Response, TocEntry, Worker},
     picker::{Kind, Outcome, Picker, Row, Target},
-    state::{Bookmark, Store},
+    state::{Bookmark, Highlight, HighlightSpan, Store},
 };
 use eframe::egui::{self, Color32, Event, Key, Pos2, Rect, Vec2, pos2, vec2};
 use egui_phosphor::regular as icons;
@@ -92,6 +93,8 @@ pub struct Pdvim {
     links: HashMap<usize, Vec<Link>>,
     links_requested: HashSet<usize>,
     selection: Option<(TextPoint, TextPoint)>,
+    highlights: Vec<Highlight>,
+    highlight_rects: HashMap<usize, Vec<Rect>>,
     picker: Option<Picker>,
     search_bar: Option<SearchBar>,
     page_prompt: Option<PagePrompt>,
@@ -185,6 +188,8 @@ impl Pdvim {
             links: HashMap::new(),
             links_requested: HashSet::new(),
             selection: None,
+            highlights: vec![],
+            highlight_rects: HashMap::new(),
             picker: None,
             search_bar: None,
             page_prompt: None,
@@ -275,6 +280,7 @@ impl Pdvim {
         };
         timer.mark("path resolved");
         if self.path.as_ref() == Some(&path) && !self.sizes.is_empty() {
+            self.refresh_highlights();
             if let Some(p) = position {
                 self.restore = Some(p);
             }
@@ -307,6 +313,7 @@ impl Pdvim {
         self.sizes.clear();
         self.toc.clear();
         self.clear_page_data();
+        self.refresh_highlights();
         self.matches.clear();
         self.current_match = None;
         self.searching = false;
@@ -452,6 +459,7 @@ impl Pdvim {
                 Response::Text { id, page, glyphs } if id == self.doc_id => {
                     self.text_requested.remove(&page);
                     self.text.insert(page, glyphs);
+                    self.update_highlight_page(page);
                 }
                 Response::Matches {
                     id,
@@ -739,6 +747,9 @@ impl Pdvim {
             Action::NextMatch => self.jump_match(false),
             Action::PreviousMatch => self.jump_match(true),
             Action::CopySelection => self.copy(ctx),
+            Action::HighlightSelection => self.highlight_selection(),
+            Action::ListHighlights => self.show_highlights(false),
+            Action::DeleteHighlight => self.show_highlights(true),
             Action::CopyFilePath => {
                 if let Some(path) = &self.path {
                     if let Some(path) = path.to_str() {
@@ -934,6 +945,9 @@ impl Pdvim {
             return;
         }
         for event in &events {
+            if matches!(event, Event::WindowFocused(true)) {
+                self.refresh_highlights();
+            }
             if let Event::Key {
                 key,
                 pressed: false,

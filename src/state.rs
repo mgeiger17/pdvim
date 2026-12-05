@@ -6,6 +6,8 @@ use std::{
     path::{Path, PathBuf},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
+mod highlights;
+pub use highlights::{Highlight, HighlightSpan};
 
 pub struct Store {
     db: Connection,
@@ -32,6 +34,7 @@ impl Store {
     fn from_connection(mut db: Connection) -> Result<Self> {
         db.busy_timeout(Duration::from_secs(3))?;
         db.execute_batch("PRAGMA journal_mode=WAL;
+            PRAGMA foreign_keys=ON;
             CREATE TABLE IF NOT EXISTS documents (
                 path TEXT PRIMARY KEY, title TEXT NOT NULL, accessed INTEGER NOT NULL,
                 page INTEGER NOT NULL DEFAULT 0, fraction REAL NOT NULL DEFAULT 0,
@@ -46,6 +49,18 @@ impl Store {
                 sequence INTEGER PRIMARY KEY AUTOINCREMENT,
                 kind TEXT NOT NULL, entry TEXT NOT NULL,
                 UNIQUE(kind, entry)
+            );
+            CREATE TABLE IF NOT EXISTS highlights (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                path TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS highlights_path ON highlights(path);
+            CREATE TABLE IF NOT EXISTS highlight_spans (
+                highlight_id INTEGER NOT NULL REFERENCES highlights(id) ON DELETE CASCADE,
+                page INTEGER NOT NULL, start INTEGER NOT NULL, end INTEGER NOT NULL,
+                text TEXT NOT NULL,
+                x0 REAL NOT NULL, y0 REAL NOT NULL, x1 REAL NOT NULL, y1 REAL NOT NULL,
+                PRIMARY KEY(highlight_id, page)
             );")?;
         // Serialize schema inspection and migration across independent windows.
         let transaction = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;

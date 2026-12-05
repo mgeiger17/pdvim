@@ -40,6 +40,95 @@ fn keyboard_frame(app: &mut Pdvim, ctx: &egui::Context, events: Vec<Event>, focu
     );
 }
 
+#[test]
+fn fitting_pages_stay_centered_and_horizontal_motion_requires_active_page_overflow() {
+    let (_dir, ctx, mut app) = app();
+    app.sizes = vec![
+        PageSize {
+            width: 600.0,
+            height: 1200.0,
+        },
+        PageSize {
+            width: 1800.0,
+            height: 1200.0,
+        },
+    ];
+    frame(&mut app, &ctx, vec![], vec2(1100.0, 850.0));
+    for key in ["l", "h", "l"] {
+        press(&mut app, &ctx, key);
+        assert_eq!(app.scroll.x, 0.0);
+        assert_eq!(app.layout().pages[0].center().x, app.viewport.width() / 2.0);
+    }
+    app.scroll.y = app.layout().pages[1].top();
+    press(&mut app, &ctx, "l");
+    assert_eq!(app.scroll.x, app.config.navigation.step);
+    app.scroll.y = 0.0;
+    frame(&mut app, &ctx, vec![], vec2(1100.0, 850.0));
+    assert_eq!(app.scroll.x, 0.0);
+    app.set_zoom(3.0);
+    press(&mut app, &ctx, "l");
+    assert_eq!(app.scroll.x, app.config.navigation.step);
+    app.set_zoom(0.5);
+    press(&mut app, &ctx, "l");
+    assert_eq!(app.scroll.x, 0.0);
+    app.set_zoom(1.0);
+    app.rotation = 1;
+    press(&mut app, &ctx, "l");
+    assert_eq!(app.scroll.x, app.config.navigation.step);
+    app.rotation = 0;
+    press(&mut app, &ctx, "l");
+    assert_eq!(app.scroll.x, 0.0);
+}
+
+#[test]
+fn leader_tools_do_not_intercept_spaces_inside_picker_queries() {
+    let (_dir, ctx, mut app) = app();
+    press(&mut app, &ctx, " ");
+    press(&mut app, &ctx, "u");
+    assert!(app.config.appearance.show_toolbar);
+    press(&mut app, &ctx, " ");
+    press(&mut app, &ctx, "r");
+    assert!(
+        app.picker
+            .as_ref()
+            .is_some_and(|picker| picker.kind == Kind::Recent)
+    );
+    press(&mut app, &ctx, "paper");
+    press(&mut app, &ctx, " ");
+    press(&mut app, &ctx, "u");
+    assert_eq!(app.picker.as_ref().unwrap().query, "paper u");
+    assert!(app.config.appearance.show_toolbar);
+}
+
+#[test]
+fn quit_shortcut_closes_only_outside_text_inputs() {
+    let (_dir, ctx, mut app) = app();
+    app.act(Action::CommandPalette, &ctx);
+    frame(&mut app, &ctx, vec![], vec2(1100.0, 850.0));
+    let output = frame(
+        &mut app,
+        &ctx,
+        vec![Event::Text("q".into())],
+        vec2(1100.0, 850.0),
+    );
+    let closes = |output: &egui::FullOutput| {
+        output
+            .viewport_output
+            .values()
+            .any(|viewport| viewport.commands.contains(&egui::ViewportCommand::Close))
+    };
+    assert!(!closes(&output));
+    assert_eq!(app.picker.as_ref().unwrap().query, "q");
+    special(&mut app, &ctx, Key::Escape, egui::Modifiers::NONE);
+    let output = frame(
+        &mut app,
+        &ctx,
+        vec![Event::Text("q".into())],
+        vec2(1100.0, 850.0),
+    );
+    assert!(closes(&output));
+}
+
 fn repeated_key(key: Key, modifiers: egui::Modifiers) -> Event {
     Event::Key {
         key,

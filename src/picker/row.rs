@@ -10,7 +10,7 @@ pub(super) fn page_column_width(ui: &egui::Ui, rows: &[Row], font_size: f32) -> 
     let maximum = rows
         .iter()
         .filter_map(|row| match row.target {
-            Target::Toc { page, .. } => Some(page + 1),
+            Target::Toc { page, .. } | Target::Highlight { page, .. } => Some(page + 1),
             _ => None,
         })
         .max();
@@ -78,7 +78,7 @@ pub(super) fn paint(
     let muted = color(&appearance.muted).unwrap();
     let font = FontId::monospace(appearance.font_size);
     let page = match row.target {
-        Target::Toc { page, .. } => Some((page + 1).to_string()),
+        Target::Toc { page, .. } | Target::Highlight { page, .. } => Some((page + 1).to_string()),
         _ => None,
     };
     let trailing = if page.is_some() {
