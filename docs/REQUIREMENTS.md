@@ -1,7 +1,8 @@
 # pdvim
 
 A native, keyboard-first PDF reader for macOS and Linux. The interaction model
-follows Vim and Sioyek; the presentation follows the restrained, searchable
+is inspired by Vim and Sioyek, without aiming to clone Sioyek or match its full
+feature set; the presentation follows the restrained, searchable
 lists of television (`tv`). It is a graphical application, not a terminal PDF
 renderer. Document rendering must use the display's physical pixel density.
 
@@ -11,6 +12,8 @@ renderer. Document rendering must use the display's physical pixel density.
   inter-page gaps by default.
 - `h/j/k/l`: configurable discrete movement (80 logical pixels by default)
   on press, continuous movement on hold with configurable speed.
+  Pages that fit stay centered; horizontal motion is available only when the
+  most visible page exceeds the viewport width, including mixed-size documents.
 - `Ctrl+d/u`: next/previous PDF page at the same relative vertical position,
   including differently sized pages. Holding either repeats page jumps at the
   operating system's key-repeat rate.
@@ -27,6 +30,10 @@ renderer. Document rendering must use the display's physical pixel density.
 - Mouse text selection; `y` and Command+c (macOS) or Control+c (Linux) copy
   selected text to the system clipboard. Input fields retain native text copying.
 - `:`: searchable commands with readable English names.
+- `Space a`: persist the selected text as a document-scoped highlight without
+  modifying the PDF. `Space h`: fuzzy-search highlights and jump on Enter/click.
+  `Space d h`: select a highlight to delete. Preserve highlights across restarts;
+  after reload, never paint a saved range over text that no longer matches.
 - Keep the last ten distinct confirmed PDF searches, commands and file queries
   in separate persistent histories. In pickers, Up begins recall only when the
   first result is already selected or the result list is empty; otherwise arrows
@@ -34,10 +41,11 @@ renderer. Document rendering must use the display's physical pixel density.
   restore the draft. Keep result navigation on Ctrl+n/Ctrl+p and make history keys
   configurable. Cancelled input and automatic live-reload searches are not saved.
 - `Edit Config`: open the active XDG/custom configuration in the system editor.
-  Default shortcut: Command+comma on macOS, Control+comma on Linux.
-- `o`: integrated file explorer. `O`: fuzzy recent files, most recent first
+  Default shortcuts: `Space c`, Command+comma on macOS, Control+comma on Linux.
+- `Space` is the common leader for global tools and lists.
+- `Space o`: integrated file explorer. `Space r`: fuzzy recent files, most recent first
   when the query is empty.
-- `Ctrl+o`: background PDF discovery under the home directory with fuzzy
+- `Space f`: background PDF discovery under the home directory with fuzzy
   case-insensitive filtering of filenames and paths in the common picker.
   Boost frequently/recently opened files without
   including nonmatches. No terminal subprocess is required.
@@ -48,11 +56,11 @@ renderer. Document rendering must use the display's physical pixel density.
 - Include Downloads and OneDrive by default. Configure additional include and
   exclude paths; explicit includes override exclusions, including excluded
   parents. Respect XDG configuration paths on both macOS and Linux.
-- `t`: a new independent window/process, immediately showing file search.
+- `Space n`: a new independent window/process, immediately showing file search.
 - `Space Tab`: load the previous file into the current window, not focus an
   existing window. Restore the previous file's reading position.
 - Global, persistent character bookmarks: `m{char}`, backtick then character,
-  `M` for a list, `db{char}` for deletion with a list of assigned characters.
+  `M` or `Space m` for a list, `db{char}` for deletion with a list of assigned characters.
 - `Space t`: searchable hierarchical PDF outline; Enter navigates to its
   destination. No generated table of contents when a PDF has no outline.
 - Compact, single-line picker rows: plain outline page numbers and other secondary
@@ -70,7 +78,8 @@ renderer. Document rendering must use the display's physical pixel density.
 - A Vim-like bottom status line: current page/total pages and file title.
 - Mouse controls supplement, rather than replace, the keyboard model.
 - Hide the top toolbar by default; configure startup visibility in TOML and
-  toggle it with Command+s on macOS or Control+s on Linux.
+  toggle it with `Space u`.
+- `q`, `Space q`, Command+w on macOS or Control+w on Linux close this window.
 - All specified shortcuts and appearance settings are editable in TOML.
 - Persist reading position, zoom, view rotation, recent files and bookmarks.
 
@@ -82,6 +91,6 @@ Native screenshots verify actual rendering in addition to headless UI tests.
 macOS and Linux builds are supported; verification must distinguish locally
 tested platforms from CI configuration that has not yet run.
 
-OCR, annotations, PDF editing and password entry are not part of the agreed
+OCR, embedded PDF annotations, PDF editing and password entry are not part of the agreed
 scope. No additional workflow features are implied by this document.
 

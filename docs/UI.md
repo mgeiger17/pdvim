@@ -8,7 +8,7 @@
 - Square surfaces, no nested cards, no hero or onboarding screen.
 - Small library-provided icons with tooltips for mouse actions.
 - An optional compact top action strip, hidden by default, and a fixed-height
-  bottom status line. Command+s (Control+s on Linux) toggles the action strip.
+  bottom status line. Space u toggles the action strip.
 - Controls collapse on narrow windows; commands remain accessible in the
   palette and context menu. Labels clip within their own region, with full
   text available through tooltips where appropriate.
@@ -43,7 +43,7 @@ are configurable. Clicking a result also activates it. File explorers expose
 the parent directory through an action and Alt+Up.
 
 Starting without a document opens the home PDF finder. The explicit file
-explorer remains available through `o` and omits hidden entries.
+explorer remains available through `Space o` and omits hidden entries.
 
 Outlines retain visible indentation. Bookmark results show the assigned
 character, file title, page and full path. The recent-file list preserves access
@@ -63,7 +63,9 @@ Opening a picker or search field disables document link activation.
 - `config`: defaults, TOML merging and validation.
 - `commands` and `input`: named actions, logical key normalization and sequences.
 - `geometry`: page layout, relative navigation and rotation transforms.
-- `state`: transactional SQLite history, positions and global bookmarks.
+- `state`: transactional SQLite history, positions, global bookmarks and
+  document-scoped highlights. Highlight ranges and original text are saved
+  atomically; overlays are validated and cached when page text changes.
 - `input_history`: shared draft-preserving history navigation for search, commands
   and file queries. Ten distinct confirmed entries per category persist in SQLite.
   Pickers enter history only on Up at the first result or with no results;
