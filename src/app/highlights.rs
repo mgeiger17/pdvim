@@ -103,17 +103,24 @@ impl Pdvim {
         let rows = self
             .highlights
             .iter()
-            .map(|highlight| Row {
-                label: highlight
+            .map(|highlight| {
+                let text = highlight
                     .text()
                     .split_whitespace()
                     .collect::<Vec<_>>()
-                    .join(" "),
-                detail: String::new(),
-                target: Target::Highlight {
-                    id: highlight.id,
-                    page: highlight.spans[0].page,
-                },
+                    .join(" ");
+                Row {
+                    label: if delete {
+                        format!("{}  {text}", highlight.id)
+                    } else {
+                        text
+                    },
+                    detail: String::new(),
+                    target: Target::Highlight {
+                        id: highlight.id,
+                        page: highlight.spans[0].page,
+                    },
+                }
             })
             .collect();
         self.picker = Some(Picker::new(

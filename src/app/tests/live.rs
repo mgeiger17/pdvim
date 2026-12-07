@@ -105,8 +105,8 @@ fn live_edit_preserves_view_and_history_and_refreshes_search_and_outline() {
     app.rotation = 1;
     app.scroll = vec2(40.0, app.layout().offset(1, 0.2));
     let position = app.position();
-    app.bookmark_character('a', Kind::SetBookmark, &ctx);
-    let bookmark = app.store.bookmarks().unwrap().remove(0).position;
+    app.mark_character('a', Kind::SetMark, &ctx);
+    let mark = app.store.marks().unwrap().remove(0).position;
     let original_id = app.doc_id;
     let other = dir.pdf("recent.pdf");
     app.store.visit(&other, "recent.pdf").unwrap();
@@ -130,7 +130,7 @@ fn live_edit_preserves_view_and_history_and_refreshes_search_and_outline() {
     assert_eq!(app.search_query, "Alpha");
     assert_eq!(app.picker.as_ref().unwrap().query, "chapter");
     assert_eq!(app.picker.as_ref().unwrap().rows.len(), 3);
-    assert_eq!(app.store.bookmarks().unwrap()[0].position, bookmark);
+    assert_eq!(app.store.marks().unwrap()[0].position, mark);
     assert_eq!(
         app.store
             .recent()

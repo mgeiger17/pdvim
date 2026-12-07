@@ -3,7 +3,7 @@ use crate::{
     config::{Config, Files, expand_home},
     input,
     input_history::{HistoryKind, InputHistory},
-    state::{Bookmark, Recent},
+    state::{Mark, Recent},
 };
 use eframe::egui::{self, Color32, RichText};
 use fuzzy_matcher::{FuzzyMatcher, skim::SkimMatcherV2};
@@ -20,7 +20,7 @@ pub enum Target {
     Command(Action),
     File(PathBuf),
     Directory(PathBuf),
-    Bookmark(Bookmark),
+    Mark(Mark),
     Toc { page: usize, fraction: f32 },
     Highlight { id: i64, page: usize },
 }
@@ -36,10 +36,10 @@ pub enum Kind {
     Explorer,
     Recent,
     Files,
-    Bookmarks,
-    DeleteBookmark,
-    GotoBookmark,
-    SetBookmark,
+    Marks,
+    DeleteMark,
+    GotoMark,
+    SetMark,
     Toc,
     Highlights,
     DeleteHighlight,
@@ -176,12 +176,24 @@ impl Picker {
             return;
         }
         let selected_row = self.filtered.get(self.selected).copied();
-        self.filtered = ranked_with_history(
-            &self.rows,
-            &self.query,
-            &self.history,
-            self.kind == Kind::Files,
-        );
+        self.filtered = if self.kind == Kind::DeleteHighlight && !self.query.is_empty() {
+            let id = self
+                .query
+                .parse::<i64>()
+                .ok()
+                .filter(|_| self.query.bytes().all(|byte| byte.is_ascii_digit()));
+            self.rows.iter().enumerate().filter_map(|(index, row)| {
+                matches!(row.target, Target::Highlight { id: candidate, .. } if Some(candidate) == id)
+                    .then_some(index)
+            }).collect()
+        } else {
+            ranked_with_history(
+                &self.rows,
+                &self.query,
+                &self.history,
+                self.kind == Kind::Files,
+            )
+        };
         if self.selection_moved
             && let Some(row) = selected_row
         {
@@ -197,12 +209,10 @@ impl Picker {
     pub fn show(&mut self, ctx: &egui::Context, config: &Config) -> Option<Outcome> {
         let mut recalled = false;
         self.update();
-        let character_mode = matches!(
-            self.kind,
-            Kind::SetBookmark | Kind::GotoBookmark | Kind::DeleteBookmark
-        );
+        let character_mode = matches!(self.kind, Kind::SetMark | Kind::GotoMark | Kind::DeleteMark);
         let events = ctx.input(|i| i.events.clone());
         let mut result = None;
+        let mut accept = false;
         for event in &events {
             if let Some(token) = input::token(event) {
                 // Check the boundary per event so rapid key presses stay in order.
@@ -226,9 +236,8 @@ impl Picker {
                 match command {
                     Some("cancel") => result = Some(Outcome::Cancel),
                     Some("accept") => {
-                        if let Some(&index) = self.filtered.get(self.selected) {
-                            result = Some(Outcome::Selected(self.rows[index].target.clone()));
-                        }
+                        // TextEdit must apply text received in this frame before accepting a row.
+                        accept = true;
                     }
                     Some("next") => {
                         self.selection_moved = true;
@@ -289,9 +298,9 @@ impl Picker {
                 }
                 if character_mode {
                     ui.label(match self.kind {
-                        Kind::SetBookmark => "Set bookmark",
-                        Kind::DeleteBookmark => "Delete bookmark",
-                        _ => "Go to bookmark",
+                        Kind::SetMark => "Set mark",
+                        Kind::DeleteMark => "Delete mark",
+                        _ => "Go to mark",
                     });
                 } else {
                     let id = ui.make_persistent_id("picker-query");
@@ -303,7 +312,11 @@ impl Picker {
                             .id(id)
                             .desired_width(f32::INFINITY)
                             .font(egui::TextStyle::Monospace)
-                            .hint_text("Search"),
+                            .hint_text(if self.kind == Kind::DeleteHighlight {
+                                "Highlight ID"
+                            } else {
+                                "Search"
+                            }),
                     );
                     if self.focus {
                         response.request_focus();
@@ -419,6 +432,11 @@ impl Picker {
             });
         if !open {
             result = Some(Outcome::Cancel);
+        } else if accept
+            && result.is_none()
+            && let Some(&index) = self.filtered.get(self.selected)
+        {
+            result = Some(Outcome::Selected(self.rows[index].target.clone()));
         }
         result
     }
@@ -498,6 +516,85 @@ pub fn is_pdf(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn highlight_deletion_uses_exact_ids_never_fuzzy_numbers_or_text() {
+        let mut picker = Picker::new(
+            Kind::DeleteHighlight,
+            "Delete Highlight",
+            [12, 1, 123]
+                .map(|id| Row {
+                    label: format!("{id}  Chapter 9"),
+                    detail: String::new(),
+                    target: Target::Highlight { id, page: 0 },
+                })
+                .to_vec(),
+        );
+        for (query, expected) in [
+            ("", vec![0, 1, 2]),
+            ("1", vec![1]),
+            ("12", vec![0]),
+            ("123", vec![2]),
+            ("9", vec![]),
+            ("13", vec![]),
+            ("Chapter", vec![]),
+            ("-1", vec![]),
+            ("+1", vec![]),
+            ("9999999999999999999999999", vec![]),
+        ] {
+            picker.query = query.into();
+            picker.query_changed();
+            picker.update();
+            assert_eq!(picker.filtered, expected, "query: {query}");
+        }
+    }
+
+    #[test]
+    fn highlight_id_and_enter_in_same_frame_accept_only_updated_input() {
+        let config: Config = toml::from_str(crate::config::DEFAULT_CONFIG).unwrap();
+        for (query, expected) in [("12", Some(12)), ("9", None)] {
+            let ctx = egui::Context::default();
+            let mut picker = Picker::new(
+                Kind::DeleteHighlight,
+                "Delete Highlight",
+                [1, 12]
+                    .map(|id| Row {
+                        label: format!("{id}  Selected text"),
+                        detail: String::new(),
+                        target: Target::Highlight { id, page: 0 },
+                    })
+                    .to_vec(),
+            );
+            picker_keys(&mut picker, &ctx, &config, &[]);
+            let mut result = None;
+            let _ = ctx.run(
+                egui::RawInput {
+                    events: vec![
+                        egui::Event::Text(query.into()),
+                        egui::Event::Key {
+                            key: egui::Key::Enter,
+                            physical_key: None,
+                            pressed: true,
+                            repeat: false,
+                            modifiers: egui::Modifiers::NONE,
+                        },
+                    ],
+                    ..Default::default()
+                },
+                |ctx| {
+                    result = picker.show(ctx, &config);
+                },
+            );
+            assert_eq!(picker.query, query);
+            match result {
+                Some(Outcome::Selected(Target::Highlight { id, .. })) => {
+                    assert_eq!(Some(id), expected)
+                }
+                None => assert_eq!(expected, None),
+                _ => panic!("unexpected deletion outcome"),
+            }
+        }
+    }
 
     fn history_picker(kind: Kind) -> Picker {
         let rows = ["alpha.pdf", "beta.pdf", "gamma.pdf"]

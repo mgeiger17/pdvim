@@ -113,7 +113,7 @@ fn fit_shortcuts_align_the_previously_most_visible_page_to_the_top() {
     let mut app = Pdvim::create(ctx.clone(), config, Store::open(&dir.0).unwrap(), launch);
     wait(&mut app, &ctx, |app| !app.loading && !app.sizes.is_empty());
     for rotation in 0..4 {
-        for shortcut in ["_", "|"] {
+        for shortcut in ["w", "h", "z"] {
             app.rotation = rotation;
             app.set_zoom(1.0);
             app.scroll.y = app.layout().pages[0].bottom() - 100.0;
@@ -122,10 +122,11 @@ fn fit_shortcuts_align_the_previously_most_visible_page_to_the_top() {
                     .most_visible(app.scroll.y, app.viewport.height()),
                 1
             );
+            press(&mut app, &ctx, "z");
             press(&mut app, &ctx, shortcut);
             let page = app.layout().pages[1];
             assert!((app.scroll.y - page.top()).abs() < 0.01);
-            let (actual, expected) = if shortcut == "_" {
+            let (actual, expected) = if shortcut == "w" {
                 (page.width(), app.viewport.width())
             } else {
                 (page.height(), app.viewport.height())

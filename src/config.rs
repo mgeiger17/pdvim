@@ -42,6 +42,7 @@ pub struct Appearance {
 pub struct Navigation {
     pub step: f32,
     pub scroll_speed: f32,
+    pub hold_scroll_multiplier: f32,
     pub hold_delay_ms: u64,
     pub sequence_timeout_ms: u64,
     pub zoom_factor: f32,
@@ -90,8 +91,9 @@ impl Config {
     pub fn load(path: &Path) -> Result<Self> {
         let mut value: toml::Value = toml::from_str(DEFAULT_CONFIG)?;
         if path.exists() {
-            let user = toml::from_str(&std::fs::read_to_string(path)?)
+            let mut user = toml::from_str(&std::fs::read_to_string(path)?)
                 .with_context(|| format!("Invalid TOML in {}", path.display()))?;
+            normalize_legacy_keys(&mut user);
             merge(&mut value, user);
         } else {
             if let Some(parent) = path.parent() {
@@ -148,6 +150,11 @@ impl Config {
         {
             bail!("Invalid navigation speed");
         }
+        if !n.hold_scroll_multiplier.is_finite()
+            || !(0.1..=10.0).contains(&n.hold_scroll_multiplier)
+        {
+            bail!("hold_scroll_multiplier must be 0.1..10");
+        }
         if !(16..=4096).contains(&self.rendering.cache_mb)
             || !(1_000_000..=100_000_000).contains(&self.rendering.max_page_pixels)
         {
@@ -188,6 +195,22 @@ impl Config {
             .get(action.id())
             .map(|v| v.join(", "))
             .unwrap_or_default()
+    }
+}
+
+fn normalize_legacy_keys(user: &mut toml::Value) {
+    let Some(keys) = user.get_mut("keys").and_then(toml::Value::as_table_mut) else {
+        return;
+    };
+    for (old, new) in [
+        ("set_bookmark", "set_mark"),
+        ("goto_bookmark", "goto_mark"),
+        ("list_bookmarks", "list_marks"),
+        ("delete_bookmark", "delete_mark"),
+    ] {
+        if let Some(value) = keys.remove(old) {
+            keys.entry(new).or_insert(value);
+        }
     }
 }
 
@@ -273,7 +296,6 @@ mod tests {
                 ("c", Action::EditConfig),
                 ("u", Action::ToggleToolbar),
                 ("h", Action::ListHighlights),
-                ("a", Action::HighlightSelection),
                 ("q", Action::CloseWindow),
             ] {
                 assert_eq!(
@@ -282,6 +304,31 @@ mod tests {
                 );
             }
             assert_eq!(bindings.exact(&["q".into()]), Some(Action::CloseWindow));
+            assert_eq!(
+                bindings.exact(&["H".into()]),
+                Some(Action::HighlightSelection)
+            );
+            for (sequence, action) in [
+                (["z", "w"], Action::FitWidth),
+                (["z", "h"], Action::FitHeight),
+                (["z", "z"], Action::AlignPage),
+                (["d", "m"], Action::DeleteMark),
+                (["d", "h"], Action::DeleteHighlight),
+            ] {
+                assert_eq!(bindings.exact(&sequence.map(String::from)), Some(action));
+            }
+            for removed in [
+                vec!["z"],
+                vec!["_"],
+                vec!["|"],
+                vec!["d", "b"],
+                vec!["<Space>", "a"],
+            ] {
+                assert_eq!(
+                    bindings.exact(&removed.into_iter().map(String::from).collect::<Vec<_>>()),
+                    None
+                );
+            }
         }
         let mut config = config;
         config
@@ -300,6 +347,53 @@ mod tests {
         assert!(color("#000000").is_ok());
         assert!(color("red").is_err());
         assert!(color("#zzzzzz").is_err());
+    }
+
+    #[test]
+    fn hold_scroll_multiplier_inherits_default_and_rejects_invalid_values() {
+        let dir = crate::test_support::TestDir::new();
+        let path = dir.0.join("config.toml");
+        std::fs::write(&path, "[navigation]\nscroll_speed = 800.0\n").unwrap();
+        let mut config = Config::load(&path).unwrap();
+        assert_eq!(config.navigation.scroll_speed, 800.0);
+        assert_eq!(config.navigation.hold_scroll_multiplier, 2.0);
+        for value in [0.0, -1.0, 10.1, f32::NAN, f32::INFINITY] {
+            config.navigation.hold_scroll_multiplier = value;
+            assert!(config.validate().is_err());
+        }
+        for value in [0.1, 1.0, 2.5, 10.0] {
+            config.navigation.hold_scroll_multiplier = value;
+            config.validate().unwrap();
+        }
+        std::fs::write(&path, "[navigation]\nhold_scroll_multiplier = 3.0\n").unwrap();
+        assert_eq!(
+            Config::load(&path)
+                .unwrap()
+                .navigation
+                .hold_scroll_multiplier,
+            3.0
+        );
+    }
+
+    #[test]
+    fn legacy_mark_keys_preserve_custom_arrays_and_new_names_take_precedence() {
+        let dir = crate::test_support::TestDir::new();
+        let path = dir.0.join("config.toml");
+        let original = "[keys]\nset_bookmark = ['m', 's m']\ngoto_bookmark = ['`']\nlist_bookmarks = []\ndelete_bookmark = ['d b']\n";
+        std::fs::write(&path, original).unwrap();
+        let config = Config::load(&path).unwrap();
+        assert_eq!(config.keys["set_mark"], ["m", "s m"]);
+        assert_eq!(config.keys["goto_mark"], ["`"]);
+        assert!(config.keys["list_marks"].is_empty());
+        assert_eq!(config.keys["delete_mark"], ["d b"]);
+        assert!(config.keys.keys().all(|key| !key.contains("bookmark")));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+        std::fs::write(&path, format!("{original}delete_mark = ['d m']\n")).unwrap();
+        let config = Config::load(&path).unwrap();
+        assert_eq!(config.keys["delete_mark"], ["d m"]);
+        assert_eq!(config.shortcuts(Action::SetMark), "m, s m");
+        std::fs::write(&path, format!("{original}delete_mark = ['m']\n")).unwrap();
+        assert!(Config::load(&path).is_err());
     }
     #[test]
     fn partial_config_keeps_defaults() {

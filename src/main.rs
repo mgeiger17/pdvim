@@ -58,7 +58,7 @@ fn run() -> Result<()> {
             }
             Some("--help" | "-h") => {
                 println!(
-                    "pdvim - keyboard-first PDF reader\n\nUsage: pdvim [OPTIONS] [PDF]\n\n  --config PATH       TOML configuration\n  --data-dir PATH     History and global bookmarks\n  --pdfium PATH       PDFium shared library\n  --find              Open PDF finder on launch\n  --check             Check PDF engine and optional PDF without a window\n  --screenshot PATH   Save one rendered frame to PNG and exit\n  --version           Print the pdvim version\n  --help              Print this help"
+                    "pdvim - keyboard-first PDF reader\n\nUsage: pdvim [OPTIONS] [PDF]\n\n  --config PATH       TOML configuration\n  --data-dir PATH     History and global marks\n  --pdfium PATH       PDFium shared library\n  --find              Open PDF finder on launch\n  --check             Check PDF engine and optional PDF without a window\n  --screenshot PATH   Save one rendered frame to PNG and exit\n  --version           Print the pdvim version\n  --help              Print this help"
                 );
                 return Ok(());
             }

@@ -25,6 +25,52 @@ fn select_alpha(app: &mut Pdvim) {
 
 #[test]
 #[ignore = "requires PDFium; run sh scripts/fetch-pdfium.sh first"]
+fn delete_highlight_group_lists_ids_and_deletes_only_the_current_document_target() {
+    let dir = TestDir::new();
+    let (ctx, mut app) = app(&dir, dir.pdf("delete.pdf"));
+    select_alpha(&mut app);
+    press(&mut app, &ctx, "H");
+    let first = app.highlights[0].clone();
+    let other = dir.pdf("other.pdf");
+    let other_id = app.store.add_highlight(&other, &first.spans).unwrap();
+    app.selection = Some((
+        TextPoint { page: 0, index: 1 },
+        TextPoint { page: 0, index: 4 },
+    ));
+    press(&mut app, &ctx, "H");
+    let id = app.highlights[1].id;
+    press(&mut app, &ctx, "d");
+    press(&mut app, &ctx, "h");
+    let picker = app.picker.as_ref().unwrap();
+    assert!(picker.kind == Kind::DeleteHighlight);
+    assert_eq!(picker.rows.len(), 2);
+    assert!(picker.rows[1].label.starts_with(&format!("{id}  ")));
+    press(&mut app, &ctx, &other_id.to_string());
+    special(&mut app, &ctx, Key::Enter, egui::Modifiers::NONE);
+    assert!(app.picker.is_some());
+    assert_eq!(app.highlights.len(), 2);
+    special(&mut app, &ctx, Key::Escape, egui::Modifiers::NONE);
+    assert_eq!(app.highlights.len(), 2);
+    press(&mut app, &ctx, "d");
+    press(&mut app, &ctx, "h");
+    press(&mut app, &ctx, &id.to_string());
+    special(&mut app, &ctx, Key::Enter, egui::Modifiers::NONE);
+    assert!(app.picker.is_none());
+    assert_eq!(app.highlights, [first]);
+    assert_eq!(app.store.highlights(&other).unwrap()[0].id, other_id);
+    press(&mut app, &ctx, "d");
+    press(&mut app, &ctx, "h");
+    special(&mut app, &ctx, Key::Enter, egui::Modifiers::NONE);
+    assert!(app.highlights.is_empty());
+    press(&mut app, &ctx, "d");
+    press(&mut app, &ctx, "h");
+    assert!(app.picker.as_ref().unwrap().rows.is_empty());
+    special(&mut app, &ctx, Key::Enter, egui::Modifiers::NONE);
+    assert!(app.picker.is_some());
+}
+
+#[test]
+#[ignore = "requires PDFium; run sh scripts/fetch-pdfium.sh first"]
 fn highlight_commands_search_switch_restart_and_delete_leave_pdf_unchanged() {
     let dir = TestDir::new();
     let file = dir.pdf("one.pdf");
@@ -117,8 +163,7 @@ fn highlights_follow_page_geometry_at_every_zoom_and_rotation() {
     let dir = TestDir::new();
     let (ctx, mut app) = app(&dir, dir.pdf("geometry.pdf"));
     select_alpha(&mut app);
-    press(&mut app, &ctx, " ");
-    press(&mut app, &ctx, "a");
+    press(&mut app, &ctx, "H");
     let saved = app.highlights.clone();
     let fill = Color32::from_rgba_unmultiplied(229, 199, 91, 85);
     for rotation in 0..4 {

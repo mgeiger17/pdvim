@@ -20,7 +20,7 @@ impl Pdvim {
                         (icons::CLOCK_COUNTER_CLOCKWISE, Action::RecentFiles),
                         (icons::MAGNIFYING_GLASS, Action::SearchForward),
                         (icons::LIST, Action::TableOfContents),
-                        (icons::BOOKMARK_SIMPLE, Action::ListBookmarks),
+                        (icons::BOOKMARK_SIMPLE, Action::ListMarks),
                     ] {
                         if tool(ui, icon, a.title(), &self.config.shortcuts(a)) {
                             action = Some(a);
@@ -215,7 +215,7 @@ impl Pdvim {
                     }
                 }
             }
-            Some(Outcome::Character(key)) => self.bookmark_character(key, kind, ctx),
+            Some(Outcome::Character(key)) => self.mark_character(key, kind, ctx),
             Some(Outcome::Selected(target)) => match target {
                 Target::Command(action) => {
                     self.picker = None;
@@ -233,9 +233,9 @@ impl Pdvim {
                 Target::Highlight { id, .. } => {
                     self.select_highlight(id, kind == Kind::DeleteHighlight);
                 }
-                Target::Bookmark(b) => {
-                    if kind == Kind::DeleteBookmark || kind == Kind::SetBookmark {
-                        self.bookmark_character(b.key, kind, ctx);
+                Target::Mark(b) => {
+                    if kind == Kind::DeleteMark || kind == Kind::SetMark {
+                        self.mark_character(b.key, kind, ctx);
                     } else {
                         self.open(b.path, Some(b.position), ctx);
                     }
@@ -594,7 +594,7 @@ impl Pdvim {
                             Action::FitWidth,
                             Action::FitHeight,
                             Action::RotateClockwise,
-                            Action::SetBookmark,
+                            Action::SetMark,
                             Action::TableOfContents,
                             Action::OpenFile,
                             Action::OpenInBrowser,

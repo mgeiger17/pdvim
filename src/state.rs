@@ -19,7 +19,7 @@ pub struct Recent {
     pub visits: u64,
 }
 #[derive(Clone, Debug)]
-pub struct Bookmark {
+pub struct Mark {
     pub key: char,
     pub path: PathBuf,
     pub title: String,
@@ -33,6 +33,7 @@ impl Store {
     }
     fn from_connection(mut db: Connection) -> Result<Self> {
         db.busy_timeout(Duration::from_secs(3))?;
+        // Keep the legacy table name so existing state and older windows remain compatible.
         db.execute_batch("PRAGMA journal_mode=WAL;
             PRAGMA foreign_keys=ON;
             CREATE TABLE IF NOT EXISTS documents (
@@ -144,7 +145,7 @@ impl Store {
         })?
         .collect::<rusqlite::Result<_>>()?)
     }
-    pub fn set_bookmark(&self, b: &Bookmark) -> Result<()> {
+    pub fn set_mark(&self, b: &Mark) -> Result<()> {
         let p = b.position;
         self.db.execute("INSERT INTO bookmarks VALUES (?1,?2,?3,?4,?5,?6,?7,?8)
             ON CONFLICT(key) DO UPDATE SET path=excluded.path,title=excluded.title,page=excluded.page,
@@ -152,10 +153,10 @@ impl Store {
             params![b.key.to_string(),b.path.to_string_lossy(),b.title,p.page as i64,p.fraction,p.horizontal,p.zoom,p.rotation])?;
         Ok(())
     }
-    pub fn bookmarks(&self) -> Result<Vec<Bookmark>> {
+    pub fn marks(&self) -> Result<Vec<Mark>> {
         let mut q = self.db.prepare("SELECT key,path,title,page,fraction,horizontal,zoom,rotation FROM bookmarks ORDER BY key")?;
         Ok(q.query_map([], |r| {
-            Ok(Bookmark {
+            Ok(Mark {
                 key: r.get::<_, String>(0)?.chars().next().unwrap_or('?'),
                 path: PathBuf::from(r.get::<_, String>(1)?),
                 title: r.get(2)?,
@@ -164,7 +165,7 @@ impl Store {
         })?
         .collect::<rusqlite::Result<_>>()?)
     }
-    pub fn delete_bookmark(&self, key: char) -> Result<bool> {
+    pub fn delete_mark(&self, key: char) -> Result<bool> {
         Ok(self
             .db
             .execute("DELETE FROM bookmarks WHERE key=?1", [key.to_string()])?
@@ -184,6 +185,38 @@ fn read_position(r: &rusqlite::Row<'_>, i: usize) -> rusqlite::Result<Position> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn legacy_marks_survive_rename_and_restart() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE bookmarks (
+            key TEXT PRIMARY KEY, path TEXT NOT NULL, title TEXT NOT NULL,
+            page INTEGER NOT NULL, fraction REAL NOT NULL, horizontal REAL NOT NULL,
+            zoom REAL NOT NULL, rotation INTEGER NOT NULL);
+            INSERT INTO bookmarks VALUES ('a', '/tmp/old.pdf', 'Old', 4, 0.25, 12, 1.5, 2);",
+        )
+        .unwrap();
+        let store = Store::from_connection(db).unwrap();
+        let mark = store.marks().unwrap().remove(0);
+        assert_eq!(mark.key, 'a');
+        assert_eq!(mark.path, Path::new("/tmp/old.pdf"));
+        assert_eq!(mark.title, "Old");
+        assert_eq!(
+            mark.position,
+            Position {
+                page: 4,
+                fraction: 0.25,
+                horizontal: 12.0,
+                zoom: 1.5,
+                rotation: 2,
+            }
+        );
+        let store = Store::from_connection(store.db).unwrap();
+        assert_eq!(store.marks().unwrap()[0].position, mark.position);
+        store.delete_mark('a').unwrap();
+        assert!(store.marks().unwrap().is_empty());
+    }
+
     #[test]
     fn input_history_is_bounded_deduplicated_and_shared_across_windows_and_restarts() {
         let dir = crate::test_support::TestDir::new();
@@ -235,7 +268,7 @@ mod tests {
     }
 
     #[test]
-    fn state_round_trip_and_global_bookmarks() {
+    fn state_round_trip_and_global_marks() {
         let s = Store::from_connection(Connection::open_in_memory().unwrap()).unwrap();
         let p = Path::new("/tmp/a.pdf");
         let position = Position {
@@ -249,20 +282,20 @@ mod tests {
         s.visit(p, "A").unwrap();
         assert_eq!(s.position(p).unwrap(), Some(position));
         assert_eq!(s.recent().unwrap()[0].visits, 2);
-        let mut b = Bookmark {
+        let mut b = Mark {
             key: 'a',
             path: p.into(),
             title: "A".into(),
             position,
         };
-        s.set_bookmark(&b).unwrap();
+        s.set_mark(&b).unwrap();
         b.path = "/tmp/b.pdf".into();
-        s.set_bookmark(&b).unwrap();
-        let bookmarks = s.bookmarks().unwrap();
-        assert_eq!(bookmarks.len(), 1);
-        assert_eq!(bookmarks[0].path, b.path);
-        assert!(s.delete_bookmark('a').unwrap());
-        assert!(!s.delete_bookmark('a').unwrap());
+        s.set_mark(&b).unwrap();
+        let marks = s.marks().unwrap();
+        assert_eq!(marks.len(), 1);
+        assert_eq!(marks[0].path, b.path);
+        assert!(s.delete_mark('a').unwrap());
+        assert!(!s.delete_mark('a').unwrap());
     }
 
     #[test]
@@ -290,13 +323,13 @@ mod tests {
     }
 
     #[test]
-    fn independent_connections_share_bookmarks_without_lost_updates() {
+    fn independent_connections_share_marks_without_lost_updates() {
         let dir = crate::test_support::TestDir::new();
         let first = Store::open(&dir.0).unwrap();
         let second = Store::open(&dir.0).unwrap();
         for (store, key) in [(&first, 'a'), (&second, 'b')] {
             store
-                .set_bookmark(&Bookmark {
+                .set_mark(&Mark {
                     key,
                     path: "/tmp/shared.pdf".into(),
                     title: "Shared".into(),
@@ -304,9 +337,9 @@ mod tests {
                 })
                 .unwrap();
         }
-        assert_eq!(first.bookmarks().unwrap().len(), 2);
-        assert_eq!(second.bookmarks().unwrap().len(), 2);
-        first.delete_bookmark('a').unwrap();
-        assert_eq!(second.bookmarks().unwrap()[0].key, 'b');
+        assert_eq!(first.marks().unwrap().len(), 2);
+        assert_eq!(second.marks().unwrap().len(), 2);
+        first.delete_mark('a').unwrap();
+        assert_eq!(second.marks().unwrap()[0].key, 'b');
     }
 }

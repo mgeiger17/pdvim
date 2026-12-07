@@ -12,7 +12,7 @@ use crate::{
     input_history::{HistoryKind, InputHistory},
     pdf::{Glyph, Link, Match, RenderKey, Request, Response, TocEntry, Worker},
     picker::{Kind, Outcome, Picker, Row, Target},
-    state::{Bookmark, Highlight, HighlightSpan, Store},
+    state::{Highlight, HighlightSpan, Mark, Store},
 };
 use eframe::egui::{self, Color32, Event, Key, Pos2, Rect, Vec2, pos2, vec2};
 use egui_phosphor::regular as icons;
@@ -627,67 +627,67 @@ impl Pdvim {
             self.scroll.x = (rect.center().x - self.viewport.width() * 0.5).max(0.0);
         }
     }
-    fn bookmarks(&mut self, kind: Kind) {
-        match self.store.bookmarks() {
-            Ok(bookmarks) => {
-                let rows = bookmarks
+    fn marks(&mut self, kind: Kind) {
+        match self.store.marks() {
+            Ok(marks) => {
+                let rows = marks
                     .into_iter()
                     .map(|b| Row {
                         label: format!("{}  {}", b.key, b.title),
                         detail: format!("page {}  {}", b.position.page + 1, b.path.display()),
-                        target: Target::Bookmark(b),
+                        target: Target::Mark(b),
                     })
                     .collect();
                 let title = match kind {
-                    Kind::DeleteBookmark => "Delete Bookmark",
-                    Kind::SetBookmark => "Set Bookmark",
-                    Kind::GotoBookmark => "Go to Bookmark",
-                    _ => "Bookmarks",
+                    Kind::DeleteMark => "Delete Mark",
+                    Kind::SetMark => "Set Mark",
+                    Kind::GotoMark => "Go to Mark",
+                    _ => "Marks",
                 };
                 self.picker = Some(Picker::new(kind, title, rows));
             }
-            Err(e) => self.notify(format!("Cannot load bookmarks: {e}")),
+            Err(e) => self.notify(format!("Cannot load marks: {e}")),
         }
     }
-    fn bookmark_character(&mut self, key: char, kind: Kind, ctx: &egui::Context) {
+    fn mark_character(&mut self, key: char, kind: Kind, ctx: &egui::Context) {
         if key.is_whitespace() || key.is_control() {
             return;
         }
-        if kind == Kind::SetBookmark {
+        if kind == Kind::SetMark {
             if let Some(path) = &self.path
                 && !self.sizes.is_empty()
             {
-                let b = Bookmark {
+                let b = Mark {
                     key,
                     path: path.clone(),
                     title: self.title.clone(),
                     position: self.position(),
                 };
-                match self.store.set_bookmark(&b) {
-                    Ok(()) => self.notify(format!("Bookmark {key} set")),
-                    Err(e) => self.notify(format!("Cannot save bookmark: {e}")),
+                match self.store.set_mark(&b) {
+                    Ok(()) => self.notify(format!("Mark {key} set")),
+                    Err(e) => self.notify(format!("Cannot save mark: {e}")),
                 }
             }
             self.picker = None;
-        } else if kind == Kind::DeleteBookmark {
-            match self.store.delete_bookmark(key) {
+        } else if kind == Kind::DeleteMark {
+            match self.store.delete_mark(key) {
                 Ok(true) => {
-                    self.notify(format!("Bookmark {key} deleted"));
+                    self.notify(format!("Mark {key} deleted"));
                     self.picker = None;
                 }
-                Ok(false) => self.notify(format!("No bookmark {key}")),
-                Err(e) => self.notify(format!("Cannot delete bookmark: {e}")),
+                Ok(false) => self.notify(format!("No mark {key}")),
+                Err(e) => self.notify(format!("Cannot delete mark: {e}")),
             }
         } else {
-            match self.store.bookmarks() {
-                Ok(bookmarks) => {
-                    if let Some(b) = bookmarks.into_iter().find(|b| b.key == key) {
+            match self.store.marks() {
+                Ok(marks) => {
+                    if let Some(b) = marks.into_iter().find(|b| b.key == key) {
                         self.open(b.path, Some(b.position), ctx);
                     } else {
-                        self.notify(format!("No bookmark {key}"));
+                        self.notify(format!("No mark {key}"));
                     }
                 }
-                Err(e) => self.notify(format!("Cannot load bookmark: {e}")),
+                Err(e) => self.notify(format!("Cannot load mark: {e}")),
             }
         }
     }
@@ -865,14 +865,14 @@ impl Pdvim {
                     self.notify("No previous file");
                 }
             }
-            Action::SetBookmark => {
+            Action::SetMark => {
                 if !self.sizes.is_empty() {
-                    self.bookmarks(Kind::SetBookmark);
+                    self.marks(Kind::SetMark);
                 }
             }
-            Action::GotoBookmark => self.bookmarks(Kind::GotoBookmark),
-            Action::ListBookmarks => self.bookmarks(Kind::Bookmarks),
-            Action::DeleteBookmark => self.bookmarks(Kind::DeleteBookmark),
+            Action::GotoMark => self.marks(Kind::GotoMark),
+            Action::ListMarks => self.marks(Kind::Marks),
+            Action::DeleteMark => self.marks(Kind::DeleteMark),
             Action::TableOfContents => {
                 let rows = self
                     .toc
@@ -1044,7 +1044,9 @@ impl Pdvim {
                 return;
             }
             if time - held.started >= self.config.navigation.hold_delay_ms as f64 / 1000.0 {
-                let distance = self.config.navigation.scroll_speed * dt.min(0.05);
+                let distance = self.config.navigation.scroll_speed
+                    * self.config.navigation.hold_scroll_multiplier
+                    * dt.min(0.05);
                 match held.action {
                     Action::ScrollDown => self.scroll.y += distance,
                     Action::ScrollUp => self.scroll.y -= distance,

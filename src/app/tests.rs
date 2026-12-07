@@ -74,7 +74,7 @@ fn special(app: &mut Pdvim, ctx: &egui::Context, key: Key, modifiers: egui::Modi
 
 #[test]
 #[ignore = "requires PDFium; run sh scripts/fetch-pdfium.sh first"]
-fn document_keyboard_picker_search_bookmarks_and_history_workflow() {
+fn document_keyboard_picker_search_marks_and_history_workflow() {
     let dir = TestDir::new();
     let file = dir.pdf("one.pdf");
     let second = dir.pdf("two.pdf");
@@ -197,11 +197,18 @@ fn document_keyboard_picker_search_bookmarks_and_history_workflow() {
     let zoom = app.zoom;
     press(&mut app, &ctx, "-");
     assert!(app.zoom < zoom);
-    press(&mut app, &ctx, "_");
+    press(&mut app, &ctx, "z");
+    assert_eq!(app.zoom, zoom / app.config.navigation.zoom_factor);
+    press(&mut app, &ctx, "w");
     frame(&mut app, &ctx, vec![], vec2(420.0, 600.0));
     assert!((app.layout().pages[0].width() - 420.0).abs() < 1.0);
-    press(&mut app, &ctx, "|");
+    press(&mut app, &ctx, "z");
+    press(&mut app, &ctx, "h");
     assert!((app.layout().pages[0].height() - app.viewport.height()).abs() < 1.0);
+    app.scroll.y = app.layout().pages[1].top() - 20.0;
+    press(&mut app, &ctx, "z");
+    press(&mut app, &ctx, "z");
+    assert!((app.scroll.y - app.layout().pages[1].top()).abs() < 1.0);
     press(&mut app, &ctx, "r");
     assert_eq!(app.rotation, 1);
     press(&mut app, &ctx, "R");
@@ -216,7 +223,7 @@ fn document_keyboard_picker_search_bookmarks_and_history_workflow() {
     assert!((app.position().fraction - 0.3).abs() < 0.001);
     press(&mut app, &ctx, "m");
     press(&mut app, &ctx, "a");
-    assert_eq!(app.store.bookmarks().unwrap().len(), 1);
+    assert_eq!(app.store.marks().unwrap().len(), 1);
     app.open(second.clone(), None, &ctx);
     wait(&mut app, &ctx, |a| !a.loading);
     press(&mut app, &ctx, "`");
@@ -235,10 +242,26 @@ fn document_keyboard_picker_search_bookmarks_and_history_workflow() {
         Some(&std::fs::canonicalize(second).unwrap())
     );
     press(&mut app, &ctx, "d");
-    press(&mut app, &ctx, "b");
+    press(&mut app, &ctx, "m");
+    assert!(
+        app.picker
+            .as_ref()
+            .is_some_and(|picker| picker.kind == Kind::DeleteMark)
+    );
+    assert!(
+        app.picker.as_ref().unwrap().rows[0]
+            .label
+            .starts_with("a  ")
+    );
+    press(&mut app, &ctx, "x");
+    assert_eq!(app.store.marks().unwrap().len(), 1);
     assert!(app.picker.is_some());
+    special(&mut app, &ctx, Key::Escape, egui::Modifiers::NONE);
+    assert_eq!(app.store.marks().unwrap().len(), 1);
+    press(&mut app, &ctx, "d");
+    press(&mut app, &ctx, "m");
     press(&mut app, &ctx, "a");
-    assert!(app.store.bookmarks().unwrap().is_empty());
+    assert!(app.store.marks().unwrap().is_empty());
     press(&mut app, &ctx, "g");
     press(&mut app, &ctx, "g");
     press(&mut app, &ctx, "/");

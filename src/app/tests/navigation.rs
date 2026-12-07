@@ -363,9 +363,65 @@ fn held_scrolling_is_not_applied_twice_when_layout_requests_another_pass() {
     );
     let distance = app.scroll.y - before;
     assert!(
-        distance <= app.config.navigation.scroll_speed * 0.05 + 0.01,
+        distance
+            <= app.config.navigation.scroll_speed
+                * app.config.navigation.hold_scroll_multiplier
+                * 0.05
+                + 0.01,
         "scroll applied twice: {distance}"
     );
+}
+
+#[test]
+fn held_scroll_multiplier_scales_both_directions_but_not_discrete_steps() {
+    for (key, text, direction) in [(Key::J, "j", 1.0), (Key::K, "k", -1.0)] {
+        for multiplier in [1.0, 2.0, 3.5] {
+            let (_dir, ctx, mut app) = app();
+            app.config.navigation.hold_scroll_multiplier = multiplier;
+            app.scroll.y = 1000.0;
+            keyboard_frame(
+                &mut app,
+                &ctx,
+                vec![
+                    key_event(key, true, egui::Modifiers::NONE),
+                    Event::Text(text.into()),
+                ],
+                true,
+            );
+            assert_eq!(
+                app.scroll.y,
+                1000.0 + direction * app.config.navigation.step
+            );
+            let before = app.scroll.y;
+            for _ in 0..6 {
+                keyboard_frame(&mut app, &ctx, vec![], true);
+            }
+            assert_eq!(app.scroll.y, before, "hold delay changed");
+            let mut expected = before;
+            for _ in 0..30 {
+                keyboard_frame(&mut app, &ctx, vec![], true);
+                if ctx.input(|input| input.time) - app.held.as_ref().unwrap().started
+                    >= app.config.navigation.hold_delay_ms as f64 / 1000.0
+                {
+                    expected += direction
+                        * app.config.navigation.scroll_speed
+                        * multiplier
+                        * ctx.input(|input| input.stable_dt).min(0.05);
+                }
+            }
+            assert!((app.scroll.y - expected).abs() < 0.01);
+            let before_release = app.scroll.y;
+            keyboard_frame(
+                &mut app,
+                &ctx,
+                vec![key_event(key, false, egui::Modifiers::NONE)],
+                true,
+            );
+            keyboard_frame(&mut app, &ctx, vec![], true);
+            assert_eq!(app.scroll.y, before_release);
+            assert!(app.held.is_none());
+        }
+    }
 }
 
 #[test]
