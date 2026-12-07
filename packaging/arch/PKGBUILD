@@ -1,6 +1,6 @@
 # Maintainer: mgeiger17
 pkgname=pdvim
-pkgver=0.3.0
+pkgver=0.3.1
 pkgrel=1
 pkgdesc='A keyboard-first, high-resolution PDF reader'
 arch=('x86_64')
@@ -14,13 +14,13 @@ checkdepends=('desktop-file-utils')
 # Cargo still applies the project's own Rust thin-LTO release profile.
 options=('!debug' '!lto')
 
-_commit=8fc47f43277356ed8a2e5c8136329bd9b5d8e662
+_commit=21bb4df54a5815ef76c73e1ba5fcd977538f0ac8
 _pdfium=8125
 source=("pdvim-${pkgver}.tar.gz::${url}/archive/${_commit}.tar.gz"
         'pdvim.desktop')
 source_x86_64=("pdfium-linux-x64-${_pdfium}.tgz::https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F${_pdfium}/pdfium-linux-x64.tgz")
 noextract=("pdfium-linux-x64-${_pdfium}.tgz")
-sha256sums=('9ca566d7228538cabc35df337c8e48fd690c2f4aa37876da97574abf8c08e28b'
+sha256sums=('c8ce841c8ad0edc1ac68a34829333eb77bdd8a25234a6fa324f3b46a712d41ec'
             '0100a47ea87ac7ecf2839c8f8d37afcfc8be552cff36f0a0f64185cb2d7d0293')
 sha256sums_x86_64=('e1c3ce6e270cb5e0c20816b379ad9f2c1309972697c505f508de92bf5e7d6659')
 
