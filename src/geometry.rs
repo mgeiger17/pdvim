@@ -6,6 +6,9 @@ pub struct PageSize {
     pub height: f32,
 }
 impl PageSize {
+    pub fn portrait_rotation(self) -> u8 {
+        if self.width > self.height { 3 } else { 0 }
+    }
     pub fn rotated(self, rotation: u8) -> Vec2 {
         if rotation % 2 == 1 {
             vec2(self.height, self.width)
@@ -37,34 +40,80 @@ impl Default for Position {
 
 pub struct Layout {
     pub pages: Vec<Rect>,
+    pub spreads: Vec<Rect>,
+    pub gaps: Vec<(usize, Rect)>,
+    columns: usize,
     pub width: f32,
     pub height: f32,
 }
 impl Layout {
     pub fn new(sizes: &[PageSize], zoom: f32, rotation: u8, gap: f32, viewport_width: f32) -> Self {
-        let width = sizes
-            .iter()
-            .map(|s| s.rotated(rotation).x * zoom)
-            .fold(viewport_width, f32::max);
+        Self::build(sizes, zoom, rotation, gap, viewport_width, 1)
+    }
+    pub fn double_pages(sizes: &[PageSize], zoom: f32, gap: f32, viewport_width: f32) -> Self {
+        Self::build(sizes, zoom, 0, gap, viewport_width, 2)
+    }
+    fn build(
+        sizes: &[PageSize],
+        zoom: f32,
+        rotation: u8,
+        gap: f32,
+        viewport_width: f32,
+        columns: usize,
+    ) -> Self {
+        let mut width = viewport_width;
         let mut y = 0.0;
-        let pages = sizes
-            .iter()
-            .map(|s| {
-                let size = s.rotated(rotation) * zoom;
-                let rect =
-                    Rect::from_min_size(pos2((viewport_width - size.x).max(0.0) / 2.0, y), size);
-                y += size.y + gap;
-                rect
-            })
-            .collect::<Vec<_>>();
+        let mut pages = Vec::with_capacity(sizes.len());
+        let mut spreads = Vec::with_capacity(sizes.len().div_ceil(columns));
+        let mut gaps = Vec::with_capacity(sizes.len());
+        for (row, chunk) in sizes.chunks(columns).enumerate() {
+            let mut dimensions = [Vec2::ZERO; 2];
+            for (index, size) in chunk.iter().enumerate() {
+                dimensions[index] = size.rotated(if columns == 2 {
+                    size.portrait_rotation()
+                } else {
+                    rotation
+                }) * zoom;
+            }
+            let dimensions = &dimensions[..chunk.len()];
+            let row_width =
+                dimensions.iter().map(|size| size.x).sum::<f32>() + gap * (chunk.len() - 1) as f32;
+            let row_height = dimensions.iter().map(|size| size.y).fold(0.0, f32::max);
+            let left = (viewport_width - row_width).max(0.0) / 2.0;
+            let spread = Rect::from_min_size(pos2(left, y), vec2(row_width, row_height));
+            spreads.push(spread);
+            let mut x = left;
+            for (column, size) in dimensions.iter().enumerate() {
+                pages.push(Rect::from_min_size(pos2(x, y), *size));
+                x += size.x;
+                if column + 1 < chunk.len() {
+                    gaps.push((
+                        row * columns,
+                        Rect::from_min_size(pos2(x, y), vec2(gap, row_height)),
+                    ));
+                    x += gap;
+                }
+            }
+            if (row + 1) * columns < sizes.len() {
+                gaps.push((
+                    row * columns,
+                    Rect::from_min_size(pos2(left, spread.bottom()), vec2(row_width, gap)),
+                ));
+            }
+            width = width.max(row_width);
+            y += row_height + gap;
+        }
         Self {
             pages,
+            spreads,
+            gaps,
+            columns,
             width,
             height: (y - gap).max(0.0),
         }
     }
     pub fn most_visible(&self, offset: f32, height: f32) -> usize {
-        self.pages
+        self.spreads
             .iter()
             .enumerate()
             .max_by(|(_, a), (_, b)| {
@@ -72,25 +121,54 @@ impl Layout {
                     |r: &&Rect| (r.bottom().min(offset + height) - r.top().max(offset)).max(0.0);
                 visible(a).total_cmp(&visible(b))
             })
-            .map(|(i, _)| i)
+            .map(|(i, _)| i * self.columns)
             .unwrap_or(0)
     }
     pub fn horizontal_limit(&self, offset: f32, viewport: Vec2) -> f32 {
-        self.pages
-            .get(self.most_visible(offset, viewport.y))
+        self.spread(self.most_visible(offset, viewport.y))
             .map_or(0.0, |page| (page.width() - viewport.x).max(0.0))
     }
     pub fn position(&self, offset: f32) -> (usize, f32) {
-        let page = self
-            .pages
+        let row = self
+            .spreads
             .partition_point(|p| p.top() <= offset)
             .saturating_sub(1);
+        let mut page = row * self.columns;
+        // A shorter left page can end before the current position within its spread.
+        if self.columns == 2
+            && self
+                .pages
+                .get(page)
+                .is_some_and(|rect| offset >= rect.bottom())
+            && self
+                .pages
+                .get(page + 1)
+                .is_some_and(|rect| offset < rect.bottom())
+        {
+            page += 1;
+        }
         let fraction = self
             .pages
             .get(page)
             .map(|r| (offset - r.top()) / r.height())
             .unwrap_or(0.0);
         (page, fraction.clamp(0.0, 1.0))
+    }
+    pub fn spread(&self, page: usize) -> Option<&Rect> {
+        self.spreads.get(page / self.columns)
+    }
+    pub fn page_at_horizontal_center(&self, page: usize, center: f32) -> usize {
+        let first = page / self.columns * self.columns;
+        if self.columns == 2
+            && self
+                .pages
+                .get(first + 1)
+                .is_some_and(|rect| center > rect.left())
+        {
+            first + 1
+        } else {
+            page
+        }
     }
     pub fn offset(&self, page: usize, fraction: f32) -> f32 {
         self.pages
@@ -99,11 +177,13 @@ impl Layout {
             .unwrap_or(0.0)
     }
     pub fn relative_page(&self, offset: f32, delta: isize) -> f32 {
-        let (page, fraction) = self.position(offset);
-        let next = page
-            .saturating_add_signed(delta)
-            .min(self.pages.len().saturating_sub(1));
-        self.offset(next, fraction)
+        let row = self.position(offset).0 / self.columns;
+        let Some(spread) = self.spreads.get(row) else {
+            return 0.0;
+        };
+        let fraction = ((offset - spread.top()) / spread.height()).clamp(0.0, 1.0);
+        let next = row.saturating_add_signed(delta).min(self.spreads.len() - 1);
+        self.spreads[next].top() + self.spreads[next].height() * fraction
     }
 }
 
@@ -167,6 +247,107 @@ pub fn page_raster_size(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn double_pages_are_portrait_top_aligned_centered_and_separated_at_every_zoom() {
+        let sizes = [
+            PageSize {
+                width: 600.0,
+                height: 800.0,
+            },
+            PageSize {
+                width: 1000.0,
+                height: 600.0,
+            },
+            PageSize {
+                width: 300.0,
+                height: 500.0,
+            },
+        ];
+        for zoom in [0.25, 1.0, 2.0] {
+            let layout = Layout::double_pages(&sizes, zoom, 10.0, 1400.0);
+            assert_eq!(layout.pages.len(), 3);
+            assert_eq!(layout.spreads.len(), 2);
+            assert_eq!(layout.pages[0].top(), layout.pages[1].top());
+            assert_eq!(layout.pages[1].left() - layout.pages[0].right(), 10.0);
+            assert_eq!(layout.pages[2].top() - layout.spreads[0].bottom(), 10.0);
+            assert_eq!(layout.height, 1500.0 * zoom + 10.0);
+            assert_eq!(layout.pages[2].center().x, 700.0);
+            assert_eq!(layout.gaps.len(), 2);
+            for rect in &layout.pages {
+                assert!(rect.height() >= rect.width());
+            }
+            for (_, gap) in &layout.gaps {
+                assert!(
+                    !layout
+                        .pages
+                        .iter()
+                        .any(|page| gap.intersect(*page).is_positive())
+                );
+            }
+            assert_eq!(
+                layout.horizontal_limit(0.0, vec2(1400.0, 100.0)),
+                (1200.0 * zoom + 10.0 - 1400.0).max(0.0)
+            );
+        }
+    }
+
+    #[test]
+    fn double_page_positions_and_relative_spread_jumps_handle_unequal_heights() {
+        let layout = Layout::double_pages(
+            &[
+                PageSize {
+                    width: 100.0,
+                    height: 200.0,
+                },
+                PageSize {
+                    width: 100.0,
+                    height: 400.0,
+                },
+                PageSize {
+                    width: 100.0,
+                    height: 600.0,
+                },
+            ],
+            1.0,
+            10.0,
+            500.0,
+        );
+        for offset in [0.0, 100.0, 300.0, 410.0, 900.0] {
+            let (page, fraction) = layout.position(offset);
+            assert!((layout.offset(page, fraction) - offset).abs() < 0.001);
+        }
+        assert_eq!(layout.position(300.0), (1, 0.75));
+        assert_eq!(layout.relative_page(100.0, 1), 560.0);
+        assert_eq!(layout.relative_page(560.0, -1), 100.0);
+        assert_eq!(layout.relative_page(560.0, 1), 560.0);
+        assert_eq!(layout.most_visible(300.0, 300.0), 2);
+    }
+
+    #[test]
+    fn double_pages_handle_empty_single_and_even_documents() {
+        for count in [0, 1, 2, 4] {
+            let layout = Layout::double_pages(
+                &vec![
+                    PageSize {
+                        width: 600.0,
+                        height: 800.0
+                    };
+                    count
+                ],
+                1.0,
+                2.0,
+                1400.0,
+            );
+            assert_eq!(layout.spreads.len(), count.div_ceil(2));
+            assert_eq!(layout.pages.len(), count);
+            assert_eq!(layout.position(0.0), (0, 0.0));
+            assert_eq!(layout.relative_page(0.0, -1), 0.0);
+            if count == 0 {
+                assert_eq!(layout.height, 0.0);
+                assert_eq!(layout.relative_page(0.0, 1), 0.0);
+            }
+        }
+    }
     #[test]
     fn mixed_width_pages_are_centered_against_the_viewport_not_the_widest_page() {
         let layout = Layout::new(

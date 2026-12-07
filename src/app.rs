@@ -222,6 +222,14 @@ impl Pdvim {
         self.message = Some((s.into(), Instant::now()));
     }
     fn layout(&self) -> Layout {
+        if self.config.appearance.double_page {
+            return Layout::double_pages(
+                &self.sizes,
+                self.zoom,
+                self.config.appearance.page_gap,
+                self.viewport.width(),
+            );
+        }
         Layout::new(
             &self.sizes,
             self.zoom,
@@ -230,8 +238,51 @@ impl Pdvim {
             self.viewport.width(),
         )
     }
+    fn page_rotation(&self, page: usize) -> u8 {
+        if self.config.appearance.double_page {
+            self.sizes
+                .get(page)
+                .map_or(0, |size| size.portrait_rotation())
+        } else {
+            self.rotation
+        }
+    }
+    fn toggle_double_page(&mut self) {
+        let layout = self.layout();
+        let page = layout.page_at_horizontal_center(
+            layout.most_visible(self.scroll.y, self.viewport.height()),
+            self.scroll.x + self.viewport.width() * 0.5,
+        );
+        self.config.appearance.double_page = !self.config.appearance.double_page;
+        self.rotation = 0;
+        if let Some(position) = &mut self.restore {
+            position.rotation = 0;
+        }
+        self.scroll = vec2(0.0, self.layout().offset(page, 0.0));
+        self.fit_page(true, true, page);
+    }
+    fn jump_page(&mut self, page: usize, fraction: f32) {
+        if let Some(rect) = self.layout().pages.get(page) {
+            self.scroll.y = rect.top() + fraction * rect.height();
+            if self.config.appearance.double_page {
+                self.scroll.x = (rect.center().x - self.viewport.width() * 0.5).max(0.0);
+            }
+        }
+    }
     fn position(&self) -> Position {
-        let (page, fraction) = self.layout().position(self.scroll.y);
+        let layout = self.layout();
+        let (page, fraction) = layout.position(self.scroll.y);
+        let active =
+            layout.page_at_horizontal_center(page, self.scroll.x + self.viewport.width() * 0.5);
+        let (page, fraction) = if active != page {
+            (
+                active,
+                ((self.scroll.y - layout.pages[active].top()) / layout.pages[active].height())
+                    .clamp(0.0, 1.0),
+            )
+        } else {
+            (page, fraction)
+        };
         Position {
             page,
             fraction,
@@ -510,7 +561,7 @@ impl Pdvim {
             return;
         }
         self.fit_mode = None;
-        let (page, fraction) = self.layout().position(self.scroll.y);
+        let Position { page, fraction, .. } = self.position();
         let ratio = zoom.clamp(0.1, 8.0) / self.zoom;
         self.zoom = zoom.clamp(0.1, 8.0);
         self.scroll.x *= ratio;
@@ -523,9 +574,31 @@ impl Pdvim {
         let page = self
             .layout()
             .most_visible(self.scroll.y, self.viewport.height());
-        let size = self.sizes[page].rotated(self.rotation);
+        self.fit_page(width, align, page);
+    }
+    fn fit_page(&mut self, width: bool, align: bool, page: usize) {
+        if self.sizes.is_empty() {
+            return;
+        }
+        let page = page.min(self.sizes.len() - 1);
+        let page = if self.config.appearance.double_page {
+            page / 2 * 2
+        } else {
+            page
+        };
+        let end = if self.config.appearance.double_page {
+            (page + 2).min(self.sizes.len())
+        } else {
+            page + 1
+        };
+        let size = (page..end)
+            .map(|index| self.sizes[index].rotated(self.page_rotation(index)))
+            .fold(Vec2::ZERO, |size, next| {
+                vec2(size.x + next.x, size.y.max(next.y))
+            });
+        let gutter = self.config.appearance.page_gap * (end - page - 1) as f32;
         self.set_zoom(if width {
-            self.viewport.width() / size.x
+            (self.viewport.width() - gutter).max(1.0) / size.x
         } else {
             self.viewport.height() / size.y
         });
@@ -600,9 +673,9 @@ impl Pdvim {
             let after = |m: &Match| {
                 m.page > page
                     || (m.page == page
-                        && m.rects
-                            .first()
-                            .is_some_and(|r| geometry::rotate(r.min, self.rotation).y >= fraction))
+                        && m.rects.first().is_some_and(|r| {
+                            geometry::rotate(r.min, self.page_rotation(m.page)).y >= fraction
+                        }))
             };
             if direction > 0 {
                 self.matches.iter().position(after).unwrap_or(0)
@@ -622,7 +695,7 @@ impl Pdvim {
                 .first()
                 .copied()
                 .unwrap_or(Rect::from_min_max(Pos2::ZERO, pos2(1.0, 0.0)));
-            let rect = geometry::screen_rect(normalized, *page, self.rotation);
+            let rect = geometry::screen_rect(normalized, *page, self.page_rotation(found.page));
             self.scroll.y = (rect.top() - self.viewport.height() * 0.25).max(0.0);
             self.scroll.x = (rect.center().x - self.viewport.width() * 0.5).max(0.0);
         }
@@ -718,7 +791,12 @@ impl Pdvim {
             Action::FitWidth => self.fit(true, true),
             Action::FitHeight => self.fit(false, true),
             Action::AlignPage => self.fit(false, true),
+            Action::ToggleDoublePage => self.toggle_double_page(),
             Action::RotateClockwise | Action::RotateCounterclockwise => {
+                if self.config.appearance.double_page {
+                    self.notify("Rotation is disabled in double page view");
+                    return;
+                }
                 let (page, fraction) = self.layout().position(self.scroll.y);
                 self.rotation = (self.rotation
                     + if action == Action::RotateClockwise {

@@ -26,6 +26,7 @@ pub struct Config {
 #[serde(deny_unknown_fields)]
 pub struct Appearance {
     pub show_toolbar: bool,
+    pub double_page: bool,
     pub background: String,
     pub page_gap_color: String,
     pub page_gap: f32,
@@ -284,6 +285,7 @@ mod tests {
         let config = toml::from_str::<Config>(DEFAULT_CONFIG).unwrap();
         config.validate().unwrap();
         assert_eq!(config.appearance.page_gap, 2.0);
+        assert!(!config.appearance.double_page);
         assert_eq!(config.keys["edit_config"], ["<Space> c", "<Cmd-,>"]);
         assert_eq!(config.keys["goto_page"], ["<C-g>"]);
         for mac in [false, true] {
@@ -296,6 +298,7 @@ mod tests {
                 ("c", Action::EditConfig),
                 ("u", Action::ToggleToolbar),
                 ("h", Action::ListHighlights),
+                ("d", Action::ToggleDoublePage),
                 ("q", Action::CloseWindow),
             ] {
                 assert_eq!(
@@ -347,6 +350,34 @@ mod tests {
         assert!(color("#000000").is_ok());
         assert!(color("red").is_err());
         assert!(color("#zzzzzz").is_err());
+    }
+
+    #[test]
+    fn double_page_startup_and_shortcut_are_configurable_without_shadowing_deletion() {
+        let dir = crate::test_support::TestDir::new();
+        let path = dir.0.join("config.toml");
+        std::fs::write(
+            &path,
+            "[appearance]\ndouble_page = true\n[keys]\ntoggle_double_page = ['<Space> v']\n",
+        )
+        .unwrap();
+        let config = Config::load(&path).unwrap();
+        assert!(config.appearance.double_page);
+        let bindings = crate::input::Bindings::new(&config.keys).unwrap();
+        assert_eq!(
+            bindings.exact(&["<Space>".into(), "v".into()]),
+            Some(Action::ToggleDoublePage)
+        );
+        assert_eq!(
+            bindings.exact(&["d".into(), "m".into()]),
+            Some(Action::DeleteMark)
+        );
+        assert_eq!(
+            bindings.exact(&["d".into(), "h".into()]),
+            Some(Action::DeleteHighlight)
+        );
+        std::fs::write(&path, "[keys]\ntoggle_double_page = ['d']\n").unwrap();
+        assert!(Config::load(&path).is_err());
     }
 
     #[test]

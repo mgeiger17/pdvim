@@ -1,6 +1,7 @@
 use super::*;
 use crate::test_support::TestDir;
 mod clipboard;
+mod double_page;
 mod highlights;
 mod history;
 mod links;

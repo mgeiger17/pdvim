@@ -1,5 +1,7 @@
 [appearance]
 show_toolbar = false
+# Two portrait pages per row; manual rotation is disabled in this mode.
+double_page = false
 background = "#181818"
 page_gap_color = "#b8b8b8"
 page_gap = 2.0
@@ -67,6 +69,7 @@ zoom_out = ["-"]
 fit_width = ["z w"]
 fit_height = ["z h"]
 align_page = ["z z"]
+toggle_double_page = ["<Space> d"]
 command_palette = [":"]
 edit_config = ["<Space> c", "<Cmd-,>"]
 toggle_toolbar = ["<Space> u"]

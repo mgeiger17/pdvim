@@ -177,7 +177,7 @@ impl Pdvim {
             .and_then(|glyphs| span.matching_glyphs(glyphs))
             .and_then(|glyphs| glyphs.iter().find(|glyph| glyph.rect.is_positive()))
             .map_or(span.anchor, |glyph| glyph.rect);
-        let rect = geometry::screen_rect(anchor, *page, self.rotation);
+        let rect = geometry::screen_rect(anchor, *page, self.page_rotation(span.page));
         self.scroll.y = (rect.top() - self.viewport.height() * 0.25).max(0.0);
         self.scroll.x = (rect.center().x - self.viewport.width() * 0.5).max(0.0);
     }

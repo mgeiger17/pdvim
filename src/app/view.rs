@@ -35,9 +35,27 @@ impl Pdvim {
                             (icons::ARROWS_VERTICAL, Action::FitHeight),
                             (icons::ARROW_CLOCKWISE, Action::RotateClockwise),
                         ] {
-                            if tool(ui, icon, a.title(), &self.config.shortcuts(a)) {
+                            if ui
+                                .add_enabled_ui(
+                                    !self.config.appearance.double_page
+                                        || a != Action::RotateClockwise,
+                                    |ui| tool(ui, icon, a.title(), &self.config.shortcuts(a)),
+                                )
+                                .inner
+                            {
                                 action = Some(a);
                             }
+                        }
+                        if ui
+                            .selectable_label(self.config.appearance.double_page, icons::COLUMNS)
+                            .on_hover_text(format!(
+                                "{} ({})",
+                                Action::ToggleDoublePage.title(),
+                                self.config.shortcuts(Action::ToggleDoublePage)
+                            ))
+                            .clicked()
+                        {
+                            action = Some(Action::ToggleDoublePage);
                         }
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -76,8 +94,16 @@ impl Pdvim {
                             .most_visible(self.scroll.y, self.viewport.height())
                             + 1
                     };
+                    let page_label = if self.config.appearance.double_page
+                        && page > 0
+                        && page < self.sizes.len()
+                    {
+                        format!("pages {page}-{}/{}", page + 1, self.sizes.len())
+                    } else {
+                        format!("page {page}/{}", self.sizes.len())
+                    };
                     ui.label(
-                        egui::RichText::new(format!("page {page}/{}", self.sizes.len()))
+                        egui::RichText::new(page_label)
                             .color(color(&self.config.appearance.accent).unwrap()),
                     );
                     ui.separator();
@@ -227,7 +253,7 @@ impl Pdvim {
                     Err(e) => self.notify(format!("{e}")),
                 },
                 Target::Toc { page, fraction } => {
-                    self.scroll.y = self.layout().offset(page, fraction);
+                    self.jump_page(page, fraction);
                     self.picker = None;
                 }
                 Target::Highlight { id, .. } => {
@@ -297,8 +323,10 @@ impl Pdvim {
                 .flatten()
                 .filter(|&page| page > 0 && page <= self.sizes.len());
             if let Some(page) = page {
-                self.scroll.y = self.layout().offset(page - 1, 0.0);
-                self.scroll.x = 0.0;
+                self.jump_page(page - 1, 0.0);
+                if !self.config.appearance.double_page {
+                    self.scroll.x = 0.0;
+                }
                 self.page_prompt = None;
                 self.message = None;
             } else {
@@ -331,7 +359,11 @@ impl Pdvim {
                 }
                 if let Some(p) = self.restore.take() {
                     self.zoom = p.zoom;
-                    self.rotation = p.rotation;
+                    self.rotation = if self.config.appearance.double_page {
+                        0
+                    } else {
+                        p.rotation
+                    };
                     self.scroll.x = p.horizontal;
                     self.scroll.y = self.layout().offset(p.page, p.fraction);
                 }
@@ -371,22 +403,38 @@ impl Pdvim {
                     layout.horizontal_limit(self.scroll.y, self.viewport.size()),
                 );
                 // Allow the last page's relative position to be restored, even if it leaves blank space below.
-                let max_y = layout
-                    .pages
-                    .last()
-                    .map(|p| p.top() + p.height() - 1.0)
-                    .unwrap_or(0.0)
-                    .max(0.0);
+                let max_y = (layout.height - 1.0).max(0.0);
                 self.scroll.y = self.scroll.y.clamp(0.0, max_y);
                 let shift = self.viewport.min.to_vec2() - self.scroll;
                 let painter = ui.painter().with_clip_rect(self.viewport);
+                for (index, gap) in &layout.gaps {
+                    let gap_shift = if layout
+                        .spread(*index)
+                        .is_some_and(|spread| spread.width() <= self.viewport.width())
+                    {
+                        vec2(self.viewport.left(), shift.y)
+                    } else {
+                        shift
+                    };
+                    let gap = gap.translate(gap_shift);
+                    if gap.intersects(self.viewport) {
+                        painter.rect_filled(
+                            gap,
+                            0.0,
+                            color(&self.config.appearance.page_gap_color).unwrap(),
+                        );
+                    }
+                }
                 let mut visible = Vec::new();
                 let render_pages = layout
                     .pages
                     .iter()
                     .enumerate()
                     .filter_map(|(index, page)| {
-                        let page_shift = if page.width() <= self.viewport.width() {
+                        let page_shift = if layout
+                            .spread(index)
+                            .is_some_and(|spread| spread.width() <= self.viewport.width())
+                        {
                             vec2(self.viewport.left(), shift.y)
                         } else {
                             shift
@@ -402,7 +450,7 @@ impl Pdvim {
                         }
                         let [width, height] = geometry::page_raster_size(
                             rect,
-                            self.rotation,
+                            self.page_rotation(index),
                             ctx.pixels_per_point(),
                             self.config.rendering.max_page_pixels,
                             ctx.input(|i| i.max_texture_side),
@@ -423,19 +471,9 @@ impl Pdvim {
                 self.worker
                     .set_render_targets(render_pages.iter().map(|(_, _, key)| *key));
                 for (index, rect, key) in render_pages {
+                    let rotation = self.page_rotation(index);
                     visible.push((index, rect));
                     painter.rect_filled(rect, 0.0, Color32::WHITE);
-                    if index + 1 < layout.pages.len() {
-                        let gap = Rect::from_min_size(
-                            pos2(rect.left(), rect.bottom()),
-                            vec2(rect.width(), self.config.appearance.page_gap),
-                        );
-                        painter.rect_filled(
-                            gap,
-                            0.0,
-                            color(&self.config.appearance.page_gap_color).unwrap(),
-                        );
-                    }
                     if !self.textures.contains_key(&key)
                         && !self.requested.contains(&key)
                         && !self.failed_renders.contains(&key)
@@ -457,7 +495,7 @@ impl Pdvim {
                     };
                     if let Some(cached) = fallback.and_then(|k| self.textures.get_mut(&k)) {
                         cached.touched = self.frame;
-                        paint_page(&painter, rect, cached.texture.id(), self.rotation);
+                        paint_page(&painter, rect, cached.texture.id(), rotation);
                         if let Some(timer) = self.load_timer.take() {
                             timer.mark("first page submitted for display");
                         }
@@ -490,7 +528,7 @@ impl Pdvim {
                         color(&self.config.appearance.highlight).unwrap().to_array();
                     for bounds in self.highlight_rects.get(&index).into_iter().flatten() {
                         painter.rect_filled(
-                            geometry::screen_rect(*bounds, rect, self.rotation),
+                            geometry::screen_rect(*bounds, rect, rotation),
                             0.0,
                             Color32::from_rgba_unmultiplied(red, green, blue, 85),
                         );
@@ -503,7 +541,7 @@ impl Pdvim {
                     {
                         for bounds in &found.rects {
                             painter.rect_filled(
-                                geometry::screen_rect(*bounds, rect, self.rotation),
+                                geometry::screen_rect(*bounds, rect, rotation),
                                 0.0,
                                 if self.current_match == Some(match_index) {
                                     Color32::from_rgba_unmultiplied(220, 145, 45, 125)
@@ -531,7 +569,7 @@ impl Pdvim {
                                     && glyph.rect.is_positive()
                                 {
                                     painter.rect_filled(
-                                        geometry::screen_rect(glyph.rect, rect, self.rotation),
+                                        geometry::screen_rect(glyph.rect, rect, rotation),
                                         0.0,
                                         Color32::from_rgba_unmultiplied(65, 140, 180, 90),
                                     );
@@ -593,6 +631,7 @@ impl Pdvim {
                             Action::SearchForward,
                             Action::FitWidth,
                             Action::FitHeight,
+                            Action::ToggleDoublePage,
                             Action::RotateClockwise,
                             Action::SetMark,
                             Action::TableOfContents,
@@ -601,7 +640,12 @@ impl Pdvim {
                             Action::ToggleToolbar,
                             Action::EditConfig,
                         ] {
-                            if ui.button(action.title()).clicked() {
+                            let enabled = !self.config.appearance.double_page
+                                || action != Action::RotateClockwise;
+                            if ui
+                                .add_enabled(enabled, egui::Button::new(action.title()))
+                                .clicked()
+                            {
                                 self.act(action, ctx);
                                 ui.close();
                             }
@@ -629,7 +673,7 @@ impl Pdvim {
         let (page, rect) = visible.iter().find(|(_, rect)| rect.contains(pointer))?;
         let point = geometry::unrotate(
             ((pointer - rect.min) / rect.size()).to_pos2(),
-            self.rotation,
+            self.page_rotation(*page),
         );
         self.links
             .get(page)?
@@ -645,7 +689,7 @@ impl Pdvim {
         };
         let point = link
             .position
-            .map(|point| geometry::rotate(point, self.rotation))
+            .map(|point| geometry::rotate(point, self.page_rotation(link.page)))
             .unwrap_or(Pos2::ZERO);
         self.scroll = page.min.to_vec2() + page.size() * point.to_vec2();
     }
@@ -657,7 +701,7 @@ impl Pdvim {
         })?;
         let p = geometry::unrotate(
             ((pointer - rect.min) / rect.size()).to_pos2(),
-            self.rotation,
+            self.page_rotation(*page),
         );
         let glyphs = self.text.get(page)?;
         let index = glyphs
@@ -681,12 +725,7 @@ impl Pdvim {
             vec2(10.0, self.viewport.height()),
         );
         let height = (self.viewport.height() / layout.height * track.height()).max(24.0);
-        let max = layout
-            .pages
-            .last()
-            .map(|p| p.bottom() - 1.0)
-            .unwrap_or(1.0)
-            .max(1.0);
+        let max = (layout.height - 1.0).max(1.0);
         let top = self.scroll.y / max * (track.height() - height);
         let thumb = Rect::from_min_size(track.min + vec2(2.0, top), vec2(6.0, height));
         let response = ui.interact(

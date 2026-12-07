@@ -100,7 +100,11 @@ impl Pdvim {
         self.clear_page_data();
         self.refresh_highlights();
         self.zoom = position.zoom;
-        self.rotation = position.rotation;
+        self.rotation = if self.config.appearance.double_page {
+            0
+        } else {
+            position.rotation
+        };
         self.scroll = vec2(
             position.horizontal,
             self.layout().offset(position.page, position.fraction),

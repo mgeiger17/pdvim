@@ -37,6 +37,7 @@ actions! {
     FitWidth => ("fit_width", "Fit Page Width"),
     FitHeight => ("fit_height", "Fit Page Height"),
     AlignPage => ("align_page", "Align Current Page and Fit Height"),
+    ToggleDoublePage => ("toggle_double_page", "Toggle Double Page View"),
     CommandPalette => ("command_palette", "Open Command Palette"),
     EditConfig => ("edit_config", "Edit Config"),
     ToggleToolbar => ("toggle_toolbar", "Toggle Toolbar"),
