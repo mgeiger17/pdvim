@@ -36,12 +36,13 @@ Space is the leader for global tools; reading motions remain direct.
 | `j` / `k`, `h` / `l` | Scroll vertically; pan when the page is too wide |
 | `gg` / `G`, `Ctrl+g` | Start / end; go to a page |
 | `/` / `?`, `n` / `N` | Search and move between matches |
-| `+` / `-`, `_` / `\|` | Zoom; fit width / height |
+| `+` / `-`, `zw` / `zh` / `zz` | Zoom; fit width / height / align page |
 | `Space f` / `Space r` | Find PDFs under home / recent files |
 | `Space Tab` | Switch to the previous file in this window |
 | `Space o` / `Space n` | File explorer / new independent window |
-| `Space t` / `Space m` | Table of contents / global bookmarks |
-| `Space a` / `Space h` | Highlight selected text / search document highlights |
+| `Space t` / `Space m` | Table of contents / global marks |
+| `H` / `Space h` | Highlight selected text / search document highlights |
+| `dm` / `dh` | Delete a mark / highlight using the displayed identifiers |
 | `Space c` / `Space u` | Edit configuration / toggle toolbar |
 | `:` | Search all commands by name |
 | `q` | Close this window |

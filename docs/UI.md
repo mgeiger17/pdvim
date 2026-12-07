@@ -25,11 +25,11 @@
 ## The Picker
 
 One component owns layout, filtering, selection, scrolling, empty states and
-keyboard handling for commands, files, recent files, bookmarks and outlines.
+keyboard handling for commands, files, recent files, marks, highlights and outlines.
 
 1. View title.
 2. Optional path/context line.
-3. Search field, or character capture for bookmark assignment/navigation/deletion.
+3. Search field, or character capture for mark assignment/navigation/deletion.
 4. Result count and background discovery state.
 5. Virtualized single-line results, `font_size + 6` logical pixels high, with
    no vertical inter-row gap. Plain outline page numbers use a fixed-width right column;
@@ -45,7 +45,7 @@ the parent directory through an action and Alt+Up.
 Starting without a document opens the home PDF finder. The explicit file
 explorer remains available through `Space o` and omits hidden entries.
 
-Outlines retain visible indentation. Bookmark results show the assigned
+Outlines retain visible indentation. Mark results show the assigned
 character, file title, page and full path. The recent-file list preserves access
 order when unfiltered; fuzzy scores rank filtered results with stable ties.
 The full PDF finder adds bounded recency/frequency bonuses to fuzzy scores,
@@ -63,7 +63,7 @@ Opening a picker or search field disables document link activation.
 - `config`: defaults, TOML merging and validation.
 - `commands` and `input`: named actions, logical key normalization and sequences.
 - `geometry`: page layout, relative navigation and rotation transforms.
-- `state`: transactional SQLite history, positions, global bookmarks and
+- `state`: transactional SQLite history, positions, global marks and
   document-scoped highlights. Highlight ranges and original text are saved
   atomically; overlays are validated and cached when page text changes.
 - `input_history`: shared draft-preserving history navigation for search, commands
@@ -72,7 +72,7 @@ Opening a picker or search field disables document link activation.
   otherwise arrows select results. Events are processed in order, including
   multiple presses in one frame. Once in history, Up/Down browse until the draft
   is restored. Ctrl+n/Ctrl+p still select results. PDF search recalls immediately;
-  TOC and bookmark navigation is unchanged.
+  TOC and mark navigation is unchanged.
 - `pdf`: a background worker owning PDFium; no PDF handles in the UI.
 - `live`: cancellable metadata-only file monitoring and change debouncing.
 - `picker`: the shared picker and cancellable directory discovery.
@@ -87,7 +87,7 @@ Opening a picker or search field disables document link activation.
 Rendering requests and responses carry document IDs. Searches also carry their
 own generation, so stale responses cannot overwrite the active document or
 query. SQLite WAL and short transactions allow independent windows to share
-bookmarks and recent-file history without rewriting an entire state file.
+marks and recent-file history without rewriting an entire state file.
 
 A reload does not clear the current document until the worker has a valid
 replacement. Each attempt reserves a new document ID; the worker atomically

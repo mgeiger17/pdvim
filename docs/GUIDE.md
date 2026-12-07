@@ -2,7 +2,7 @@
 
 A native Rust PDF reader for macOS and Linux. Vim-style navigation, sharp HiDPI
 rendering, independent document windows, and a consistent television-inspired
-picker for commands, files, bookmarks and outlines.
+picker for commands, files, marks and outlines.
 
 ## A Huge Thank You to Sioyek
 
@@ -87,8 +87,8 @@ and checksums together for a new release.
 | `Cmd+,` (macOS), `Ctrl+,` (Linux) | Edit Config |
 | `gg`, `G` | Document start/end |
 | `+`, `-` | Zoom in/out |
-| `_`, `\|` | Fit the most visible page to width/height and align its top |
-| `z` | Align the most visible page and fit its height |
+| `zw`, `zh` | Fit the most visible page to width/height and align its top |
+| `zz` | Align the most visible page and fit its height |
 | `/`, `?` | Search forward/backward; Enter starts the search |
 | `n`, `N` | Next match in the search direction / opposite direction |
 | `y`, `Cmd+c` (macOS), `Ctrl+c` (Linux) | Copy mouse-selected text |
@@ -104,13 +104,13 @@ and checksums together for a new release.
 | `Space b` | Open the current PDF in the default browser |
 | `Space p` | Copy the absolute path of the current PDF |
 | `Space t` | PDF table of contents |
-| `Space a` | Highlight selected text |
+| `H` | Highlight selected text |
 | `Space h` | Search this document's highlights; Enter jumps to the selection |
-| `Space d h` | Search and select a highlight to delete; Escape cancels |
-| `m` then a character | Set/replace a global bookmark |
-| Backtick then a character | Jump to a global bookmark |
-| `Space m`, `M` | Searchable bookmark list |
-| `db` then a character | Delete a bookmark; assigned characters are listed |
+| `dh` then a number, Enter | Delete a document highlight; IDs and text are listed |
+| `m` then a character | Set/replace a global mark |
+| Backtick then a character | Jump to a global mark |
+| `Space m`, `M` | Searchable mark list |
+| `dm` then a character | Delete a mark; assigned characters are listed |
 | `r`, `R` | Rotate all pages clockwise/counterclockwise, view only |
 | `Esc` | Close an input view or clear the selection |
 | `q`, `Space q`, `Cmd+w` (macOS), `Ctrl+w` (Linux) | Close this window |
@@ -127,14 +127,24 @@ defaults, remove the old entries for `open_file`, `recent_files`, `find_pdf`,
 from [the default configuration](../config/default.toml). Missing keys inherit
 defaults. See [the shortcut review](KEYBINDINGS.md) for the rationale.
 
+Marks are always global: there is no separate local-mark feature. Existing saved
+marks remain available. Legacy `*_bookmark` and `list_bookmarks` config entries
+are accepted as the corresponding `*_mark` and `list_marks` keys; explicit new
+names take precedence. To adopt the grouped fit keys, update `fit_width`,
+`fit_height` and `align_page` together; immediate `z` conflicts with `zw/zh/zz`.
+
 ## Highlights
 
-Select text with the mouse, then use `Space a` or `Highlight Selected Text`
+Select text with the mouse, then use `H` or `Highlight Selected Text`
 from the command palette or context menu. `Space h` opens the same compact fuzzy
 picker used elsewhere, scoped to the current document. It searches highlighted
 text without case sensitivity, with the page number on the right. Enter or a
 click jumps to the highlighted passage without changing zoom or rotation.
-`Space d h` opens a deletion picker; Escape leaves saved highlights untouched.
+`dh` opens a deletion picker with stable numeric IDs on the left and page numbers
+on the right. Type the exact ID and press Enter, or select a row with arrows and
+Enter or a click. Unknown IDs never fall back to fuzzy text matches. Escape leaves
+saved highlights untouched. `dm` uses the same list with global mark characters,
+which take effect immediately; both follow `d` + group + identifier.
 
 Highlights persist in the local `state.db`, keyed by the document's canonical
 path. They are not embedded PDF annotations: the original PDF is never modified,
@@ -206,6 +216,7 @@ page_gap_color = "#b8b8b8"
 [navigation]
 step = 80.0
 scroll_speed = 950.0
+hold_scroll_multiplier = 2.0
 hold_delay_ms = 180
 
 [live_reload]
@@ -217,7 +228,7 @@ debounce_ms = 300
 toggle_toolbar = ["<Cmd-s>"]
 open_in_browser = ["<Space> b"]
 copy_file_path = ["<Space> p"]
-fit_width = ["_"]
+fit_width = ["z w"]
 table_of_contents = ["<Space> t"]
 goto_page = ["<C-g>"]
 edit_config = ["<Cmd-,>"]
@@ -250,7 +261,7 @@ draft and normal result navigation. Recalled text remains
 editable, and only `Enter` or selecting a result confirms it. Cancelled and blank
 inputs are not saved. In pickers, `Ctrl+n`/`Ctrl+p` (or `Ctrl+j`/`Ctrl+k`) always
 select results, including while browsing history. TOC and
-bookmark lists keep their normal arrow navigation. The history is stored in the
+mark lists keep their normal arrow navigation. The history is stored in the
 local `state.db`, not in the configuration file.
 
 ```toml
@@ -277,7 +288,11 @@ scrolling, zooming or dragging; switching documents and closing still save
 immediately.
 
 `navigation.step` is the distance per `h/j/k/l` press in logical pixels;
-`scroll_speed` is the held-key speed in logical pixels per second.
+`scroll_speed` is the base held-key speed in logical pixels per second.
+`hold_scroll_multiplier` scales held `h/j/k/l` motion (default `2.0`, range
+`0.1..10`), giving 1900 pixels/second with the defaults. Set it to `1.0` for the
+previous speed. It does not affect single-key steps, the hold delay, mouse-wheel
+scrolling or page jumps.
 `Ctrl+d`/`Ctrl+u` bindings repeat exact page jumps while held, using the operating
 system's key-repeat delay and rate and preserving the relative page position.
 Other discrete actions do not repeat automatically. Existing
@@ -286,7 +301,7 @@ step. `appearance.show_toolbar` controls startup visibility; toggling it only
 affects the current window, without rewriting the configuration. `<Cmd-s>`
 means Command on macOS and Control on Linux.
 
-Recent files, reading positions, zoom, view rotation, and global bookmarks live
+Recent files, reading positions, zoom, view rotation, and global marks live
 in `~/.local/share/pdvim/state.db`, respecting `XDG_DATA_HOME`. SQLite WAL allows
 independent windows to share state. Marks store their file, page, relative
 position, zoom and rotation. Setting an existing character replaces that mark.
@@ -360,7 +375,7 @@ Reloading preserves zoom, view rotation and relative reading position. If pages
 were removed, the position is clamped to the last remaining page. Rendered pages,
 text and search results are refreshed; selection is cleared because its old
 character offsets may no longer apply. An open outline picker is refreshed while
-retaining its query. Reloads do not change recent-file order or global bookmarks.
+retaining its query. Reloads do not change recent-file order or global marks.
 
 Each window owns a snapshot of the PDF bytes in addition to its bounded raster
 cache. While validating a replacement, the old and new PDF snapshots temporarily

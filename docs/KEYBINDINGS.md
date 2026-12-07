@@ -2,8 +2,8 @@
 
 The default bindings and the existing user-config merge behavior were reviewed
 together. The goal is a coherent PDF reader, not exact Vim emulation. Explicit
-user settings continue to override defaults; no personal configuration is migrated
-automatically.
+user bindings continue to override defaults. Legacy mark command names are
+normalized on load without rewriting the user's configuration.
 
 ## Principles
 
@@ -22,24 +22,26 @@ automatically.
 | Toolbar on Cmd/Ctrl+s | Widely understood as Save, especially once annotations exist | Use `Space u`; no save shortcut pretends to save PDF annotations |
 | Settings | Native Cmd/Ctrl+comma is familiar | Keep it and add `Space c` |
 | Closing a window | Ctrl+q suggests quitting the whole application | Use `q` as requested, `Space q`, and native Cmd/Ctrl+w for this window |
-| Lists | TOC already uses a leader | `Space t/m/h` for contents, bookmarks and highlights |
-| Highlights | Keep creation, discovery and deletion distinct | `Space a` (annotate), `Space h` (highlights), `Space d h` (delete highlight) |
+| Lists | TOC already uses a leader | `Space t/m/h` for contents, marks and highlights |
+| Fit commands | One mnemonic prefix without an immediate-key conflict | `zw` width, `zh` height, `zz` align and fit height |
+| Highlights | Direct creation, leader-based discovery | `H` highlights selection; `Space h` searches document highlights |
+| Deletion | One grammar across both groups | `dm<char>` for marks; `dh<number>` then Enter for highlights; both show identifier lists |
 | Previous file | Explicitly requested, independent of window focus | Keep `Space Tab` |
 | Browser and path | Existing leader bindings are clear enough | Keep `Space b/p` |
-| Global marks | Familiar two-key mark/goto flow | Keep `m<char>`, backtick + character, `M`, and `db<char>` |
+| Global marks | One concept, always global | `m<char>`, backtick + character, and `Space m` or `M` for the list |
 
 ## Deliberate Differences from Vim
 
 - Ctrl+d/u move by exactly one PDF page, not half a screen, as requested.
 - Ctrl+g opens a page-number prompt rather than showing file information.
   Numeric `42G` would be a useful future addition, but is not implemented.
-- `_` and `|` mean fit width and height. These are requested PDF-specific keys.
-- `z` aligns and fits height. A `zw`/`zh`/`zz` family could be more mnemonic,
-  but it cannot coexist with immediate `z` because that creates a prefix conflict.
+- `zw`/`zh`/`zz` are PDF fit operations. Immediate `z` is unbound because it
+  would conflict with the family prefix. The former `_`/`|` defaults are removed.
+- `H` highlights selected text rather than moving to the top of the viewport.
 - `r`/`R` rotate the view; no text is replaced or edited.
-- `M` lists global bookmarks rather than moving to the middle of the screen.
-- `db` deletes a bookmark after a character, not a backward word. Changing it
-  to `dm` would be more consistent with `m`, but the requested binding is retained.
+- `M` lists global marks rather than moving to the middle of the screen.
+- `dm` and `dh` delete saved marks and highlights, not text motions. Highlight
+  numbers require Enter because their stable IDs can contain multiple digits.
 
 These differences are documented, not silently changed. PDF reading conventions
 and the agreed workflow take precedence over literal Vim behavior.
@@ -50,6 +52,6 @@ Up/Down select results; Up begins query history only when the first result is
 already selected, or there are no results. Once in history, Up/Down browse until
 the original draft is restored. Ctrl+n/p or Ctrl+j/k always select results.
 Enter activates, Escape cancels, and Alt+Up moves to the parent directory.
-TOC, bookmark and highlight lists do not share file-query history.
+TOC, mark and highlight lists do not share file-query history.
 
 See the [full key table](GUIDE.md#keyboard) and [editable defaults](../config/default.toml).

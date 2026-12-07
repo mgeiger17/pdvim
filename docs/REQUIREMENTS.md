@@ -11,17 +11,18 @@ renderer. Document rendering must use the display's physical pixel density.
 - Continuous PDF pages; configurable matte-black canvas and 2-point light-gray
   inter-page gaps by default.
 - `h/j/k/l`: configurable discrete movement (80 logical pixels by default)
-  on press, continuous movement on hold with configurable speed.
+  on press, continuous movement on hold with configurable base speed and a
+  `hold_scroll_multiplier` of 2.0 by default (1900 logical pixels/second).
   Pages that fit stay centered; horizontal motion is available only when the
   most visible page exceeds the viewport width, including mixed-size documents.
 - `Ctrl+d/u`: next/previous PDF page at the same relative vertical position,
   including differently sized pages. Holding either repeats page jumps at the
   operating system's key-repeat rate.
-- `gg`/`G`: document start/end. `z`: align the most visible page and fit height.
+- `gg`/`G`: document start/end. `zz`: align the most visible page and fit height.
 - `Ctrl+g`: Go to Page. Confirm a physical page number with Enter and align its
   top with the viewport, preserving zoom and rotation. Reject invalid numbers;
   Escape cancels without jumping.
-- `+`/`-`: zoom. `_`: fit width. `|`: fit height. Both fit commands choose the
+- `+`/`-`: zoom. `zw`: fit width. `zh`: fit height. Both fit commands choose the
   previously most visible page and align its top with the viewport.
 - Re-render at the current physical display size after zoom changes; discard
   obsolete queued render work. Provide configurable display-optimized text.
@@ -30,9 +31,10 @@ renderer. Document rendering must use the display's physical pixel density.
 - Mouse text selection; `y` and Command+c (macOS) or Control+c (Linux) copy
   selected text to the system clipboard. Input fields retain native text copying.
 - `:`: searchable commands with readable English names.
-- `Space a`: persist the selected text as a document-scoped highlight without
+- `H`: persist the selected text as a document-scoped highlight without
   modifying the PDF. `Space h`: fuzzy-search highlights and jump on Enter/click.
-  `Space d h`: select a highlight to delete. Preserve highlights across restarts;
+  `dh`: show stable highlight IDs and text; an exact ID plus Enter, or selecting
+  a row, deletes the highlight. Unknown IDs delete nothing. Preserve highlights across restarts;
   after reload, never paint a saved range over text that no longer matches.
 - Keep the last ten distinct confirmed PDF searches, commands and file queries
   in separate persistent histories. In pickers, Up begins recall only when the
@@ -59,8 +61,9 @@ renderer. Document rendering must use the display's physical pixel density.
 - `Space n`: a new independent window/process, immediately showing file search.
 - `Space Tab`: load the previous file into the current window, not focus an
   existing window. Restore the previous file's reading position.
-- Global, persistent character bookmarks: `m{char}`, backtick then character,
-  `M` or `Space m` for a list, `db{char}` for deletion with a list of assigned characters.
+- Global, persistent character marks: `m{char}`, backtick then character,
+  `M` or `Space m` for a list, `dm{char}` for deletion with a list of assigned characters.
+  Marks are always global; there is no second local-mark concept.
 - `Space t`: searchable hierarchical PDF outline; Enter navigates to its
   destination. No generated table of contents when a PDF has no outline.
 - Compact, single-line picker rows: plain outline page numbers and other secondary
@@ -81,7 +84,7 @@ renderer. Document rendering must use the display's physical pixel density.
   toggle it with `Space u`.
 - `q`, `Space q`, Command+w on macOS or Control+w on Linux close this window.
 - All specified shortcuts and appearance settings are editable in TOML.
-- Persist reading position, zoom, view rotation, recent files and bookmarks.
+- Persist reading position, zoom, view rotation, recent files and marks.
 
 ## Delivery Boundaries
 
