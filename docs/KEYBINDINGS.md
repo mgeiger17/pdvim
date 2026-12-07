@@ -24,6 +24,7 @@ normalized on load without rewriting the user's configuration.
 | Closing a window | Ctrl+q suggests quitting the whole application | Use `q` as requested, `Space q`, and native Cmd/Ctrl+w for this window |
 | Lists | TOC already uses a leader | `Space t/m/h` for contents, marks and highlights |
 | Fit commands | One mnemonic prefix without an immediate-key conflict | `zw` width, `zh` height, `zz` align and fit height |
+| Page layout | A view tool on the common leader | `Space d` toggles double-page view; `d` remains the deletion prefix |
 | Highlights | Direct creation, leader-based discovery | `H` highlights selection; `Space h` searches document highlights |
 | Deletion | One grammar across both groups | `dm<char>` for marks; `dh<number>` then Enter for highlights; both show identifier lists |
 | Previous file | Explicitly requested, independent of window focus | Keep `Space Tab` |

@@ -81,6 +81,10 @@ Opening a picker or search field disables document link activation.
 - `editor`: asynchronous launch of the active configuration in the system editor.
 - `app`: application state, action dispatch and composition of the native view.
 - `app/view`: native panels, PDF canvas, highlights and selection geometry.
+- Double-page view shares the canvas and picker components. Spreads are centered
+  independently, with the configured inter-page gap used for the gutter too.
+  Each page's portrait rotation is applied consistently to rasters and interaction
+  coordinates. The status line shows page ranges; manual rotation controls are disabled.
 - `app/reload`: transactional reload coordination, bounded retries and view restoration.
 - `app/tests`: input-driven application workflow regression tests.
 

@@ -104,6 +104,7 @@ and checksums together for a new release.
 | `Space b` | Open the current PDF in the default browser |
 | `Space p` | Copy the absolute path of the current PDF |
 | `Space t` | PDF table of contents |
+| `Space d` | Toggle double-page view |
 | `H` | Highlight selected text |
 | `Space h` | Search this document's highlights; Enter jumps to the selection |
 | `dh` then a number, Enter | Delete a document highlight; IDs and text are listed |
@@ -132,6 +133,28 @@ marks remain available. Legacy `*_bookmark` and `list_bookmarks` config entries
 are accepted as the corresponding `*_mark` and `list_marks` keys; explicit new
 names take precedence. To adopt the grouped fit keys, update `fit_width`,
 `fit_height` and `align_page` together; immediate `z` conflicts with `zw/zh/zz`.
+
+## Double-Page View
+
+`Space d` or `Toggle Double Page View` switches between one page per row and
+portrait pairs: 1-2, 3-4, and so on. An unpaired last page is centered. Toggling
+fits the active page or pair to the window width. `zw` fits the pair's width;
+`zh` and `zz` fit its tallest page and align the pair's top. `Ctrl+d/u` move by
+one pair while preserving relative vertical position. Page-number prompts and
+links still address individual physical pages. The status bar shows the pair's
+page range. The configured page-gap size and color also apply to the gutter.
+
+Manual rotation resets when toggling and is disabled in double-page view,
+including command-palette and mouse actions. Landscape pages are displayed with
+a counterclockwise quarter-turn to keep portrait proportions; the PDF is never
+changed. Leaving this mode restores the document's original orientation, not a
+previous manual rotation. Text selection, highlights, search and links use each
+page's displayed orientation.
+
+The mode is local to the current window and applies when switching files there.
+Set `[appearance].double_page = true` for startup in double-page view. The default
+is `false`; `[keys].toggle_double_page = ["<Space> d"]` is remappable. The `d`
+prefix remains reserved for deletion (`dm`, `dh`).
 
 ## Highlights
 

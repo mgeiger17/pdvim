@@ -45,6 +45,12 @@ renderer. Document rendering must use the display's physical pixel density.
 - `Edit Config`: open the active XDG/custom configuration in the system editor.
   Default shortcuts: `Space c`, Command+comma on macOS, Control+comma on Linux.
 - `Space` is the common leader for global tools and lists.
+- `Space d`: toggle continuous double-page view, with portrait pairs 1-2, 3-4,
+  and a centered unpaired final page. Reset manual rotation and disable rotation
+  commands in this mode. Landscape pages are displayed in portrait proportions
+  without modifying the PDF. Fit and relative page-jump commands operate on pairs;
+  links, search, selection, marks and highlights continue to address physical pages.
+  Keep the mode window-local, with an optional configuration startup preference.
 - `Space o`: integrated file explorer. `Space r`: fuzzy recent files, most recent first
   when the query is empty.
 - `Space f`: background PDF discovery under the home directory with fuzzy
