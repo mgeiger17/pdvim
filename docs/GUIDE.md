@@ -74,7 +74,7 @@ The Arch Linux CI workflow builds, tests and installs the package in a clean
 Arch container, then verifies PDFium loading without the build source tree
 and starts the installed GUI on a virtual X11 display.
 Its downloadable artifact is an installable `.pkg.tar.zst` package. The
-PKGBUILD pins release 0.3.0; maintainers must update the version, source commit
+PKGBUILD pins a release; maintainers must update the version, source commit
 and checksums together for a new release.
 
 ## Keyboard
@@ -105,6 +105,7 @@ and checksums together for a new release.
 | `Space p` | Copy the absolute path of the current PDF |
 | `Space t` | PDF table of contents |
 | `Space d` | Toggle double-page view |
+| `Space T` | Toggle light/dark theme, including PDF margins |
 | `H` | Highlight selected text |
 | `Space h` | Search this document's highlights; Enter jumps to the selection |
 | `dh` then a number, Enter | Delete a document highlight; IDs and text are listed |
@@ -133,6 +134,24 @@ marks remain available. Legacy `*_bookmark` and `list_bookmarks` config entries
 are accepted as the corresponding `*_mark` and `list_marks` keys; explicit new
 names take precedence. To adopt the grouped fit keys, update `fit_width`,
 `fit_height` and `align_page` together; immediate `z` conflicts with `zw/zh/zz`.
+
+## Light and Dark Themes
+
+`Space T` toggles light and dark themes; lowercase `Space t` still opens the
+table of contents. The command palette also offers `Use Light Theme`,
+`Use Dark Theme` and `Use Custom Theme`.
+
+Light mode uses pure white (`#FFFFFF`) around the PDF, including both side
+margins. Dark mode restores the matte-black background (`#181818`). Bars,
+pickers and menus follow the selected theme. PDF contents remain unchanged;
+switching themes reuses cached page renderings and preserves your position.
+
+Set `theme = "light"`, `"dark"` or `"custom"` under `[appearance]` in
+`~/.config/pdvim/config.toml` to choose the startup theme. Dark is the default.
+Runtime switches affect only the current window and do not rewrite the config.
+Custom color values are retained when using presets and become active again
+with `Use Custom Theme`. Older configs with explicit colors but no `theme`
+automatically use custom mode. Spacing and geometry settings apply to all themes.
 
 ## Double-Page View
 
@@ -177,7 +196,7 @@ shown only if the saved text still matches the stored range; outdated entries
 remain searchable and deletable. Reopening the file or focusing its window
 refreshes highlights saved by other windows.
 
-Set `[appearance].highlight` to a `#RRGGBB` color; overlays use a fixed translucent
+In the custom theme, set `[appearance].highlight` to a `#RRGGBB` color; overlays use a fixed translucent
 opacity. All three highlight commands have configurable bindings in `[keys]`.
 
 Pickers share one compact, single-line row component: outline page numbers,

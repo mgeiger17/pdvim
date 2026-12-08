@@ -25,6 +25,7 @@ normalized on load without rewriting the user's configuration.
 | Lists | TOC already uses a leader | `Space t/m/h` for contents, marks and highlights |
 | Fit commands | One mnemonic prefix without an immediate-key conflict | `zw` width, `zh` height, `zz` align and fit height |
 | Page layout | A view tool on the common leader | `Space d` toggles double-page view; `d` remains the deletion prefix |
+| Theme | A view tool on the common leader | `Space T` toggles light/dark; lowercase `Space t` remains TOC |
 | Highlights | Direct creation, leader-based discovery | `H` highlights selection; `Space h` searches document highlights |
 | Deletion | One grammar across both groups | `dm<char>` for marks; `dh<number>` then Enter for highlights; both show identifier lists |
 | Previous file | Explicitly requested, independent of window focus | Keep `Space Tab` |

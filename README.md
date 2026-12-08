@@ -42,6 +42,7 @@ Space is the leader for global tools; reading motions remain direct.
 | `Space o` / `Space n` | File explorer / new independent window |
 | `Space t` / `Space m` | Table of contents / global marks |
 | `Space d` | Toggle double-page view (portrait, rotation locked) |
+| `Space T` | Toggle light/dark theme, including PDF margins |
 | `H` / `Space h` | Highlight selected text / search document highlights |
 | `dm` / `dh` | Delete a mark / highlight using the displayed identifiers |
 | `Space c` / `Space u` | Edit configuration / toggle toolbar |

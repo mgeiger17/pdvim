@@ -45,6 +45,9 @@ renderer. Document rendering must use the display's physical pixel density.
 - `Edit Config`: open the active XDG/custom configuration in the system editor.
   Default shortcuts: `Space c`, Command+comma on macOS, Control+comma on Linux.
 - `Space` is the common leader for global tools and lists.
+- `Space T`: switch dark/light UI presets, including the full PDF canvas and side
+  margins. Light uses white; dark uses matte black. PDF contents stay unchanged.
+  TOML selects the startup theme; custom colors survive preset switching.
 - `Space d`: toggle continuous double-page view, with portrait pairs 1-2, 3-4,
   and a centered unpaired final page. Reset manual rotation and disable rotation
   commands in this mode. Landscape pages are displayed in portrait proportions

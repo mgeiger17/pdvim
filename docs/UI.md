@@ -3,8 +3,10 @@
 ## Visual Rules
 
 - Monospace typography, 14 logical points by default.
-- Flat matte-black canvas; charcoal picker surface; thin gray separators.
-- Off-white primary text, muted secondary text, one restrained teal accent.
+- Dark preset: matte-black canvas, charcoal picker surface, off-white text.
+- Light preset: white canvas including PDF margins, white pickers, dark text.
+- Shared theme palette, muted secondary text, thin gray separators and one
+  restrained teal accent. Custom colors remain available through the custom theme.
 - Square surfaces, no nested cards, no hero or onboarding screen.
 - Small library-provided icons with tooltips for mouse actions.
 - An optional compact top action strip, hidden by default, and a fixed-height
@@ -61,6 +63,7 @@ Opening a picker or search field disables document link activation.
 ## Ownership
 
 - `config`: defaults, TOML merging and validation.
+- `theme`: shared dark/light/custom palettes and native widget styling.
 - `commands` and `input`: named actions, logical key normalization and sequences.
 - `geometry`: page layout, relative navigation and rotation transforms.
 - `state`: transactional SQLite history, positions, global marks and
