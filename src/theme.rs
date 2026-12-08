@@ -103,7 +103,7 @@ impl Appearance {
         style.visuals.window_corner_radius = egui::CornerRadius::ZERO;
         style.visuals.widgets.noninteractive.corner_radius = egui::CornerRadius::ZERO;
         style.visuals.selection.bg_fill = palette.selection;
-        style.visuals.selection.stroke = egui::Stroke::new(1.0, palette.accent);
+        style.visuals.selection.stroke = egui::Stroke::new(1.0_f32, palette.accent);
         style.visuals.override_text_color = Some(palette.foreground);
         style.override_font_id = Some(egui::FontId::monospace(self.font_size));
         ctx.set_style(style);
