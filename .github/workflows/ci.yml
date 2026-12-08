@@ -1,4 +1,5 @@
-name: Rust
+name: Build & Test (macOS/Linux)
+run-name: "Build & Test: ${{ github.event.pull_request.title || github.event.head_commit.message || github.ref_name }}"
 
 on:
   push:
@@ -9,6 +10,7 @@ permissions:
 
 jobs:
   test:
+    name: Build & Test (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -25,8 +27,12 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y pkg-config libx11-dev libxkbcommon-dev libwayland-dev libgl1-mesa-dev libegl1-mesa-dev
       - name: Fetch matching PDFium
         run: sh scripts/fetch-pdfium.sh
-      - run: cargo fmt --all --check
-      - run: cargo clippy --locked --all-targets -- -D warnings
-      - run: cargo test --locked -- --include-ignored
-      - run: cargo build --locked --release
+      - name: Check Rust formatting
+        run: cargo fmt --all --check
+      - name: Lint all Rust targets
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Run unit and PDF integration tests
+        run: cargo test --locked -- --include-ignored
+      - name: Build release executable
+        run: cargo build --locked --release
 
