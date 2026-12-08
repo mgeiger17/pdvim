@@ -1,5 +1,5 @@
 use super::{Row, Target};
-use crate::config::{Config, color};
+use crate::config::Config;
 use eframe::egui::{self, Color32, FontId, Rect, pos2};
 
 pub(super) fn height(font_size: f32) -> f32 {
@@ -69,13 +69,17 @@ pub(super) fn paint(
     page_width: f32,
 ) {
     let appearance = &config.appearance;
-    let foreground = color(if selected {
-        &appearance.accent
+    let palette = appearance.palette();
+    let foreground = if selected {
+        palette.accent
     } else {
-        &appearance.foreground
-    })
-    .unwrap();
-    let muted = color(&appearance.muted).unwrap();
+        palette.foreground
+    };
+    let muted = if selected {
+        palette.foreground
+    } else {
+        palette.muted
+    };
     let font = FontId::monospace(appearance.font_size);
     let page = match row.target {
         Target::Toc { page, .. } | Target::Highlight { page, .. } => Some((page + 1).to_string()),
@@ -163,6 +167,10 @@ mod tests {
                     })
                     .collect::<Vec<_>>();
                 assert_eq!(texts.len(), 2);
+                assert_eq!(
+                    texts[0].1.fallback_color,
+                    config.appearance.palette().foreground
+                );
                 if toc {
                     assert_eq!(texts[0].1.galley.job.text, "1235");
                     assert!(texts[0].1.pos.x > texts[1].1.pos.x);

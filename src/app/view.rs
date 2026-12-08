@@ -11,8 +11,7 @@ impl Pdvim {
             .show(ctx, |ui| {
                 ui.horizontal_centered(|ui| {
                     ui.label(
-                        egui::RichText::new("PDVIM")
-                            .color(color(&self.config.appearance.accent).unwrap()),
+                        egui::RichText::new("PDVIM").color(self.config.appearance.palette().accent),
                     );
                     ui.separator();
                     for (icon, a) in [
@@ -104,7 +103,7 @@ impl Pdvim {
                     };
                     ui.label(
                         egui::RichText::new(page_label)
-                            .color(color(&self.config.appearance.accent).unwrap()),
+                            .color(self.config.appearance.palette().accent),
                     );
                     ui.separator();
                     let right = format!(
@@ -340,7 +339,7 @@ impl Pdvim {
     }
     pub(super) fn document_ui(&mut self, ctx: &egui::Context) {
         egui::CentralPanel::default()
-            .frame(egui::Frame::NONE.fill(color(&self.config.appearance.background).unwrap()))
+            .frame(egui::Frame::NONE.fill(self.config.appearance.palette().background))
             .show(ctx, |ui| {
                 let resized = self.viewport.size() != ui.max_rect().size();
                 self.viewport = ui.max_rect();
@@ -418,11 +417,7 @@ impl Pdvim {
                     };
                     let gap = gap.translate(gap_shift);
                     if gap.intersects(self.viewport) {
-                        painter.rect_filled(
-                            gap,
-                            0.0,
-                            color(&self.config.appearance.page_gap_color).unwrap(),
-                        );
+                        painter.rect_filled(gap, 0.0, self.config.appearance.palette().page_gap);
                     }
                 }
                 let mut visible = Vec::new();
@@ -525,7 +520,7 @@ impl Pdvim {
                         });
                     }
                     let [red, green, blue, _] =
-                        color(&self.config.appearance.highlight).unwrap().to_array();
+                        self.config.appearance.palette().highlight.to_array();
                     for bounds in self.highlight_rects.get(&index).into_iter().flatten() {
                         painter.rect_filled(
                             geometry::screen_rect(*bounds, rect, rotation),
@@ -638,6 +633,7 @@ impl Pdvim {
                             Action::OpenFile,
                             Action::OpenInBrowser,
                             Action::ToggleToolbar,
+                            Action::ToggleTheme,
                             Action::EditConfig,
                         ] {
                             let enabled = !self.config.appearance.double_page
@@ -736,7 +732,11 @@ impl Pdvim {
         ui.painter().rect_filled(
             thumb,
             0.0,
-            Color32::from_gray(if response.hovered() { 145 } else { 85 }),
+            if response.hovered() {
+                self.config.appearance.palette().foreground
+            } else {
+                self.config.appearance.palette().muted
+            },
         );
         if (response.clicked() || response.dragged())
             && let Some(pos) = response.interact_pointer_pos()

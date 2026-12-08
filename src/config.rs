@@ -25,6 +25,8 @@ pub struct Config {
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Appearance {
+    #[serde(default)]
+    pub theme: crate::theme::Theme,
     pub show_toolbar: bool,
     pub double_page: bool,
     pub background: String,
@@ -95,6 +97,7 @@ impl Config {
             let mut user = toml::from_str(&std::fs::read_to_string(path)?)
                 .with_context(|| format!("Invalid TOML in {}", path.display()))?;
             normalize_legacy_keys(&mut user);
+            preserve_legacy_colors(&mut user);
             merge(&mut value, user);
         } else {
             if let Some(parent) = path.parent() {
@@ -199,6 +202,30 @@ impl Config {
     }
 }
 
+fn preserve_legacy_colors(user: &mut toml::Value) {
+    let Some(appearance) = user
+        .get_mut("appearance")
+        .and_then(toml::Value::as_table_mut)
+    else {
+        return;
+    };
+    if !appearance.contains_key("theme")
+        && [
+            "background",
+            "foreground",
+            "muted",
+            "accent",
+            "selection",
+            "page_gap_color",
+            "highlight",
+        ]
+        .iter()
+        .any(|key| appearance.contains_key(*key))
+    {
+        appearance.insert("theme".into(), toml::Value::String("custom".into()));
+    }
+}
+
 fn normalize_legacy_keys(user: &mut toml::Value) {
     let Some(keys) = user.get_mut("keys").and_then(toml::Value::as_table_mut) else {
         return;
@@ -299,6 +326,7 @@ mod tests {
                 ("u", Action::ToggleToolbar),
                 ("h", Action::ListHighlights),
                 ("d", Action::ToggleDoublePage),
+                ("T", Action::ToggleTheme),
                 ("q", Action::CloseWindow),
             ] {
                 assert_eq!(
@@ -350,6 +378,34 @@ mod tests {
         assert!(color("#000000").is_ok());
         assert!(color("red").is_err());
         assert!(color("#zzzzzz").is_err());
+    }
+
+    #[test]
+    fn theme_presets_override_legacy_colors_only_when_explicitly_selected() {
+        use crate::theme::Theme;
+        let dir = crate::test_support::TestDir::new();
+        let path = dir.0.join("config.toml");
+        let original = "[appearance]\nbackground = '#123456'\nforeground = '#eeeeee'\n";
+        std::fs::write(&path, original).unwrap();
+        let config = Config::load(&path).unwrap();
+        assert_eq!(config.appearance.theme, Theme::Custom);
+        assert_eq!(
+            config.appearance.palette().background,
+            color("#123456").unwrap()
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+        std::fs::write(&path, format!("{original}theme = 'light'\n")).unwrap();
+        let config = Config::load(&path).unwrap();
+        assert_eq!(config.appearance.theme, Theme::Light);
+        assert_eq!(config.appearance.palette().background, Color32::WHITE);
+        assert_eq!(config.appearance.background, "#123456");
+        std::fs::write(&path, "[appearance]\npage_gap = 5.0\n").unwrap();
+        assert_eq!(Config::load(&path).unwrap().appearance.theme, Theme::Dark);
+        std::fs::write(&path, "[appearance]\ntheme = 'unknown'\n").unwrap();
+        assert!(Config::load(&path).is_err());
+        std::fs::write(&path, "[keys]\ntoggle_theme = ['<Space> v']\n").unwrap();
+        let config = Config::load(&path).unwrap();
+        assert_eq!(config.shortcuts(Action::ToggleTheme), "<Space> v");
     }
 
     #[test]

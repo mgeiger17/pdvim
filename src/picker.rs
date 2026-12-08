@@ -5,7 +5,7 @@ use crate::{
     input_history::{HistoryKind, InputHistory},
     state::{Mark, Recent},
 };
-use eframe::egui::{self, Color32, RichText};
+use eframe::egui::{self, RichText};
 use fuzzy_matcher::{FuzzyMatcher, skim::SkimMatcherV2};
 use std::{
     collections::HashMap,
@@ -207,6 +207,7 @@ impl Picker {
         self.dirty = false;
     }
     pub fn show(&mut self, ctx: &egui::Context, config: &Config) -> Option<Outcome> {
+        let palette = config.appearance.palette();
         let mut recalled = false;
         self.update();
         let character_mode = matches!(self.kind, Kind::SetMark | Kind::GotoMark | Kind::DeleteMark);
@@ -291,7 +292,7 @@ impl Picker {
                         egui::Label::new(
                             RichText::new(dir.display().to_string())
                                 .small()
-                                .color(crate::config::color(&config.appearance.muted).unwrap()),
+                                .color(palette.muted),
                         )
                         .truncate(),
                     );
@@ -337,11 +338,7 @@ impl Picker {
                     format!("{} results", self.filtered.len())
                 };
                 ui.horizontal_wrapped(|ui| {
-                    let progress = ui.label(
-                        RichText::new(count)
-                            .small()
-                            .color(crate::config::color(&config.appearance.muted).unwrap()),
-                    );
+                    let progress = ui.label(RichText::new(count).small().color(palette.muted));
                     if let Some(directory) = &self.scan_directory {
                         progress.on_hover_text(directory.display().to_string());
                     }
@@ -414,9 +411,9 @@ impl Picker {
                                     rect,
                                     0.0,
                                     if selected {
-                                        crate::config::color(&config.appearance.selection).unwrap()
+                                        palette.selection
                                     } else {
-                                        Color32::from_gray(40)
+                                        palette.hover
                                     },
                                 );
                             }

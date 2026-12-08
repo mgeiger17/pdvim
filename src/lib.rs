@@ -13,3 +13,4 @@ pub mod picker;
 pub mod state;
 #[cfg(test)]
 mod test_support;
+pub mod theme;

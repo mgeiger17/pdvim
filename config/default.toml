@@ -1,7 +1,9 @@
 [appearance]
+theme = "dark" # dark, light, or custom
 show_toolbar = false
 # Two portrait pages per row; manual rotation is disabled in this mode.
 double_page = false
+# Color values below apply to theme = "custom" and survive preset switching.
 background = "#181818"
 page_gap_color = "#b8b8b8"
 page_gap = 2.0
@@ -73,6 +75,10 @@ toggle_double_page = ["<Space> d"]
 command_palette = [":"]
 edit_config = ["<Space> c", "<Cmd-,>"]
 toggle_toolbar = ["<Space> u"]
+toggle_theme = ["<Space> T"]
+use_dark_theme = []
+use_light_theme = []
+use_custom_theme = []
 open_file = ["<Space> o"]
 recent_files = ["<Space> r"]
 find_pdf = ["<Space> f"]

@@ -6,7 +6,7 @@ mod view;
 
 use crate::{
     commands::Action,
-    config::{self, Config, color},
+    config::{self, Config},
     geometry::{self, Layout, PageSize, Position},
     input::{self, Bindings, Sequence},
     input_history::{HistoryKind, InputHistory},
@@ -135,18 +135,9 @@ impl Pdvim {
             .push("phosphor".into());
         ctx.set_fonts(fonts);
         let mut style = (*ctx.style()).clone();
-        style.visuals = egui::Visuals::dark();
-        style.visuals.panel_fill = color(&config.appearance.background).unwrap();
-        style.visuals.window_fill = Color32::from_gray(26);
-        style.visuals.window_corner_radius = egui::CornerRadius::ZERO;
-        style.visuals.widgets.noninteractive.corner_radius = egui::CornerRadius::ZERO;
-        style.visuals.selection.bg_fill = color(&config.appearance.selection).unwrap();
-        style.visuals.selection.stroke =
-            egui::Stroke::new(1.0_f32, color(&config.appearance.accent).unwrap());
-        style.visuals.override_text_color = Some(color(&config.appearance.foreground).unwrap());
-        style.override_font_id = Some(egui::FontId::monospace(config.appearance.font_size));
         style.spacing.item_spacing = vec2(8.0, 6.0);
         ctx.set_style(style);
+        config.appearance.apply_style(&ctx);
         let worker = Worker::start(
             launch.pdfium.clone(),
             ctx.clone(),
@@ -842,6 +833,20 @@ impl Pdvim {
             }
             Action::ToggleToolbar => {
                 self.config.appearance.show_toolbar = !self.config.appearance.show_toolbar;
+            }
+            Action::ToggleTheme
+            | Action::UseDarkTheme
+            | Action::UseLightTheme
+            | Action::UseCustomTheme => {
+                use crate::theme::Theme;
+                self.config.appearance.theme = match action {
+                    Action::UseDarkTheme => Theme::Dark,
+                    Action::UseLightTheme => Theme::Light,
+                    Action::UseCustomTheme => Theme::Custom,
+                    _ if self.config.appearance.palette().dark => Theme::Light,
+                    _ => Theme::Dark,
+                };
+                self.config.appearance.apply_style(ctx);
             }
             Action::CommandPalette => {
                 let rows = Action::ALL
