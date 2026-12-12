@@ -91,6 +91,7 @@ and checksums together for a new release.
 | `zz` | Align the most visible page and fit its height |
 | `/`, `?` | Search forward/backward; Enter starts the search |
 | `n`, `N` | Next match in the search direction / opposite direction |
+| `Esc` | End the active search and clear its match overlays |
 | `y`, `Cmd+c` (macOS), `Ctrl+c` (Linux) | Copy mouse-selected text |
 | `:` | Fuzzy command palette |
 | `:` then `Edit Config`, Enter | Open the active configuration in the system editor |
@@ -229,6 +230,12 @@ implemented.
 Opening in a browser passes a local `file:` URL, without uploading the PDF or
 starting a web server. On Linux, browser discovery also respects `BROWSER`.
 Whether PDFs are displayed inline or downloaded depends on the browser settings.
+
+The bottom search bar keeps the active query visible after Enter and while
+navigating matches with `n`/`N`. Document shortcuts remain available. `Esc` or
+the bar's close button ends the search, hides the bar and clears search matches,
+including pending results. Saved highlights and search history are preserved.
+When a picker is open, Escape dismisses that picker first.
 
 Text search is literal, wraps around the document, and uses smart case: lowercase
 queries ignore case; a query containing uppercase is case-sensitive. `n` follows

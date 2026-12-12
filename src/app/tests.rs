@@ -8,6 +8,7 @@ mod links;
 mod live;
 mod navigation;
 mod rendering;
+mod search;
 mod themes;
 
 fn frame(app: &mut Pdvim, ctx: &egui::Context, events: Vec<Event>, size: Vec2) -> egui::FullOutput {

@@ -139,52 +139,78 @@ impl Pdvim {
             });
     }
     pub(super) fn search_ui(&mut self, ctx: &egui::Context) {
-        let Some(bar) = &mut self.search_bar else {
+        if self.search_bar.is_none() && self.search_query.is_empty() {
             return;
-        };
-        let recalled = bar.history.handle(ctx, &self.config, &mut bar.query);
+        }
+        let recalled = self
+            .search_bar
+            .as_mut()
+            .is_some_and(|bar| bar.history.handle(ctx, &self.config, &mut bar.query));
         let mut finish = false;
         let mut cancel = false;
-        for event in ctx.input(|i| i.events.clone()) {
-            if let Some(token) = input::token(&event) {
-                if self.config.picker_keys["accept"].contains(&token) {
-                    finish = true;
-                }
-                if self.config.picker_keys["cancel"].contains(&token) {
-                    cancel = true;
+        if self.search_bar.is_some() {
+            for event in ctx.input(|i| i.events.clone()) {
+                if let Some(token) = input::token(&event) {
+                    if self.config.picker_keys["accept"].contains(&token) {
+                        finish = true;
+                    }
+                    if self.config.picker_keys["cancel"].contains(&token) {
+                        cancel = true;
+                    }
                 }
             }
         }
         egui::TopBottomPanel::bottom("search")
             .exact_height((self.config.appearance.font_size + 22.0).max(36.0))
             .show(ctx, |ui| {
-                let bar = self.search_bar.as_mut().unwrap();
                 ui.horizontal_centered(|ui| {
-                    ui.label(if bar.direction > 0 { "/" } else { "?" });
-                    let id = ui.make_persistent_id("search-query");
-                    if recalled {
-                        crate::input_history::move_cursor_to_end(ctx, id, &bar.query);
-                    }
-                    let response = ui.add(
-                        egui::TextEdit::singleline(&mut bar.query)
-                            .id(id)
-                            .desired_width((ui.available_width() - 40.0).max(20.0))
-                            .font(egui::TextStyle::Monospace),
-                    );
-                    if bar.focus {
-                        response.request_focus();
-                        bar.focus = false;
-                    }
-                    if response.changed() {
-                        bar.history.edited();
-                    }
+                    let direction = self
+                        .search_bar
+                        .as_ref()
+                        .map_or(self.search_direction, |bar| bar.direction);
+                    ui.label(if direction > 0 { "/" } else { "?" });
+                    let width = (ui.available_width() - 40.0).max(20.0);
+                    let response = if let Some(bar) = &mut self.search_bar {
+                        let id = ui.make_persistent_id("search-query");
+                        if recalled {
+                            crate::input_history::move_cursor_to_end(ctx, id, &bar.query);
+                        }
+                        let response = ui.add(
+                            egui::TextEdit::singleline(&mut bar.query)
+                                .id(id)
+                                .desired_width(width)
+                                .font(egui::TextStyle::Monospace),
+                        );
+                        if bar.focus {
+                            response.request_focus();
+                            bar.focus = false;
+                        }
+                        if response.changed() {
+                            bar.history.edited();
+                        }
+                        response
+                    } else {
+                        ui.allocate_ui_with_layout(
+                            vec2(width, ui.spacing().interact_size.y),
+                            egui::Layout::left_to_right(egui::Align::Center),
+                            |ui| {
+                                ui.set_min_width(width);
+                                ui.add(egui::Label::new(&self.search_query).truncate())
+                                    .on_hover_text(&self.search_query)
+                            },
+                        )
+                        .inner
+                    };
                     if tool(ui, icons::X, "Close Search", "") {
                         cancel = true;
+                    }
+                    if finish || cancel {
+                        response.surrender_focus();
                     }
                 });
             });
         if cancel {
-            self.search_bar = None;
+            self.cancel_search();
         } else if finish {
             let bar = self.search_bar.take().unwrap();
             let query = if bar.query.is_empty() {

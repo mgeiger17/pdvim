@@ -599,6 +599,18 @@ impl Pdvim {
             self.scroll.y = self.layout().offset(page, 0.0);
         }
     }
+    fn cancel_search(&mut self) {
+        self.search_serial += 1;
+        self.worker
+            .search
+            .store(self.search_serial, Ordering::Relaxed);
+        self.search_bar = None;
+        self.search_query.clear();
+        self.matches.clear();
+        self.current_match = None;
+        self.searching = false;
+        self.search_jump_on_completion = false;
+    }
     fn start_search(&mut self, query: String, direction: i32) {
         if self.sizes.is_empty() {
             return;
@@ -979,6 +991,7 @@ impl Pdvim {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
             Action::Cancel => {
+                self.cancel_search();
                 self.selection = None;
                 self.sequence.clear();
                 self.message = None;

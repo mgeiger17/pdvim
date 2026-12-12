@@ -55,6 +55,10 @@ with alphabetical ties. Background batches preserve a manually moved selection.
 
 PDF text search uses the same typography and colors but appears in a compact
 bottom bar to keep the actual document and highlighted matches visible.
+After confirmation, the bar displays the active query without owning keyboard
+focus. Escape or its close button cancels the search and clears transient match
+overlays; saved highlights remain untouched. Cancellation invalidates pending
+worker results, and a cancelled search does not restart on live reload.
 Embedded local PDF links show a pointing-hand cursor and destination tooltip.
 Only a primary-button click navigates; dragging still selects text. Link hit
 areas use the same normalized coordinates and rotation transforms as selection.
