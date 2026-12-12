@@ -94,6 +94,10 @@ renderer. Document rendering must use the display's physical pixel density.
 - `q`, `Space q`, Command+w on macOS or Control+w on Linux close this window.
 - All specified shortcuts and appearance settings are editable in TOML.
 - Persist reading position, zoom, view rotation, recent files and marks.
+- First-time PDFs start at page one's top, centered horizontally, fitted to height
+  at 100% by default. Configure width/height and a finite positive fit percentage,
+  including below 100%. Double-page mode fits the first portrait pair. Saved
+  views and explicit mark destinations override these startup preferences.
 
 ## Delivery Boundaries
 

@@ -383,6 +383,8 @@ impl Pdvim {
                     return;
                 }
                 if let Some(p) = self.restore.take() {
+                    self.initial_fit = false;
+                    self.fit_mode = None;
                     self.zoom = p.zoom;
                     self.rotation = if self.config.appearance.double_page {
                         0
@@ -393,10 +395,13 @@ impl Pdvim {
                     self.scroll.y = self.layout().offset(p.page, p.fraction);
                 }
                 if self.initial_fit {
-                    self.fit(true, true);
+                    self.fit_initial();
                     self.initial_fit = false;
-                } else if resized && let Some(width) = self.fit_mode {
-                    self.fit(width, false);
+                } else if resized && let Some(mode) = self.fit_mode {
+                    let page = self
+                        .layout()
+                        .most_visible(self.scroll.y, self.viewport.height());
+                    self.fit_page_with(mode, false, page);
                 }
                 let active = !self.input_open();
                 let response = ui.interact(

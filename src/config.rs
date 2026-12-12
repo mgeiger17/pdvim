@@ -29,6 +29,8 @@ pub struct Appearance {
     pub theme: crate::theme::Theme,
     pub show_toolbar: bool,
     pub double_page: bool,
+    pub initial_fit: InitialFit,
+    pub initial_fit_percent: f32,
     pub background: String,
     pub page_gap_color: String,
     pub page_gap: f32,
@@ -38,6 +40,13 @@ pub struct Appearance {
     pub selection: String,
     pub highlight: String,
     pub font_size: f32,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum InitialFit {
+    Width,
+    Height,
 }
 
 #[derive(Clone, Deserialize)]
@@ -121,6 +130,9 @@ impl Config {
             bail!("exclude_paths must not contain empty paths");
         }
         let a = &self.appearance;
+        if !a.initial_fit_percent.is_finite() || a.initial_fit_percent <= 0.0 {
+            bail!("initial_fit_percent must be a finite number greater than 0");
+        }
         for c in [
             &a.background,
             &a.page_gap_color,
@@ -378,6 +390,51 @@ mod tests {
         assert!(color("#000000").is_ok());
         assert!(color("red").is_err());
         assert!(color("#zzzzzz").is_err());
+    }
+
+    #[test]
+    fn initial_fit_defaults_merge_and_validate_positive_percentages() {
+        let dir = crate::test_support::TestDir::new();
+        let path = dir.0.join("config.toml");
+        let legacy = "[appearance]\nshow_toolbar = true\n";
+        std::fs::write(&path, legacy).unwrap();
+        let config = Config::load(&path).unwrap();
+        assert_eq!(config.appearance.initial_fit, InitialFit::Height);
+        assert_eq!(config.appearance.initial_fit_percent, 100.0);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), legacy);
+        for mode in ["height", "width"] {
+            for percent in ["0.1", "50", "80.5", "100", "150", "1000"] {
+                std::fs::write(
+                    &path,
+                    format!(
+                        "[appearance]\ninitial_fit = '{mode}'\ninitial_fit_percent = {percent}\n"
+                    ),
+                )
+                .unwrap();
+                let config = Config::load(&path).unwrap();
+                assert_eq!(
+                    config.appearance.initial_fit == InitialFit::Width,
+                    mode == "width"
+                );
+                assert_eq!(
+                    config.appearance.initial_fit_percent,
+                    percent.parse::<f32>().unwrap()
+                );
+            }
+        }
+        for percent in ["0", "-20", "nan", "inf", "-inf", "'80%'"] {
+            std::fs::write(
+                &path,
+                format!("[appearance]\ninitial_fit_percent = {percent}\n"),
+            )
+            .unwrap();
+            assert!(
+                Config::load(&path).is_err(),
+                "accepted invalid percentage {percent}"
+            );
+        }
+        std::fs::write(&path, "[appearance]\ninitial_fit = 'page'\n").unwrap();
+        assert!(Config::load(&path).is_err());
     }
 
     #[test]

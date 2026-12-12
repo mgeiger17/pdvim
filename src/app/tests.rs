@@ -4,6 +4,7 @@ mod clipboard;
 mod double_page;
 mod highlights;
 mod history;
+mod initial_fit;
 mod links;
 mod live;
 mod navigation;
@@ -96,7 +97,7 @@ fn document_keyboard_picker_search_marks_and_history_workflow() {
     wait(&mut app, &ctx, |a| {
         a.sizes.len() == 3 && a.text.contains_key(&0)
     });
-    assert!((app.zoom - 1100.0 / 600.0).abs() < 0.01);
+    assert!((app.layout().pages[0].height() - app.viewport.height()).abs() < 0.01);
     press(&mut app, &ctx, "j");
     assert_eq!(app.scroll.y, 80.0);
     press(&mut app, &ctx, "k");

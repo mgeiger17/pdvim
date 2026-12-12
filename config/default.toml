@@ -3,6 +3,9 @@ theme = "dark" # dark, light, or custom
 show_toolbar = false
 # Two portrait pages per row; manual rotation is disabled in this mode.
 double_page = false
+# First-time documents only; saved views always take precedence.
+initial_fit = "height" # height or width
+initial_fit_percent = 100.0 # Positive percentage of the fitted zoom, including below 100.
 # Color values below apply to theme = "custom" and survive preset switching.
 background = "#181818"
 page_gap_color = "#b8b8b8"

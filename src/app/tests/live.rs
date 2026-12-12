@@ -337,5 +337,6 @@ fn initially_incomplete_pdf_recovers_when_the_writer_finishes() {
         a.sizes.len() == 3 && text(a, 0).contains("Gamma")
     });
     assert_eq!(app.store.recent().unwrap().len(), 1);
-    assert!((app.layout().pages[0].width() - app.viewport.width()).abs() < 1.0);
+    assert!((app.layout().pages[0].height() - app.viewport.height()).abs() < 1.0);
+    assert_eq!(app.scroll.y, 0.0);
 }

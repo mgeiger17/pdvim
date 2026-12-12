@@ -136,6 +136,32 @@ are accepted as the corresponding `*_mark` and `list_marks` keys; explicit new
 names take precedence. To adopt the grouped fit keys, update `fit_width`,
 `fit_height` and `align_page` together; immediate `z` conflicts with `zw/zh/zz`.
 
+## First-Time Document View
+
+PDFs without a saved reading position open at the top of the first page,
+fitted to the available document height by default. Configure the initial
+view in `~/.config/pdvim/config.toml`:
+
+```toml
+[appearance]
+initial_fit = "height"       # "height" or "width"
+initial_fit_percent = 100.0
+```
+
+The percentage scales the fitted zoom: `80` is smaller than a full fit and
+`120` is larger. Any finite positive percentage is accepted; the resulting
+zoom remains within the viewer's existing 10%-800% absolute zoom limits.
+The first page starts at the top at every percentage, with the page centered
+horizontally even if it is wider than the viewport. In double-page view the
+first portrait pair is fitted together, using its combined width or tallest
+page's height. A single-page document is fitted on its own.
+
+The initial fit follows window resizing with the chosen percentage until you
+zoom manually or choose another fit mode. Manual `zw`/`zh`/`zz` still fit at 100%.
+Previously opened files restore their saved zoom, position and view rotation instead;
+explicit mark destinations also take precedence. Changing these settings does
+not overwrite saved views, and live reload does not reapply them.
+
 ## Light and Dark Themes
 
 `Space T` toggles light and dark themes; lowercase `Space t` still opens the

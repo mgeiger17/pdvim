@@ -43,6 +43,12 @@ struct Held {
     action: Action,
     started: f64,
 }
+#[derive(Clone, Copy)]
+struct FitMode {
+    width: bool,
+    factor: f32,
+    center_horizontally: bool,
+}
 struct SearchBar {
     query: String,
     direction: i32,
@@ -84,7 +90,7 @@ pub struct Pdvim {
     viewport: Rect,
     restore: Option<Position>,
     initial_fit: bool,
-    fit_mode: Option<bool>,
+    fit_mode: Option<FitMode>,
     textures: HashMap<RenderKey, CachedPage>,
     requested: HashSet<RenderKey>,
     failed_renders: HashSet<RenderKey>,
@@ -568,6 +574,28 @@ impl Pdvim {
         self.fit_page(width, align, page);
     }
     fn fit_page(&mut self, width: bool, align: bool, page: usize) {
+        self.fit_page_with(
+            FitMode {
+                width,
+                factor: 1.0,
+                center_horizontally: false,
+            },
+            align,
+            page,
+        );
+    }
+    fn fit_initial(&mut self) {
+        self.fit_page_with(
+            FitMode {
+                width: self.config.appearance.initial_fit == config::InitialFit::Width,
+                factor: self.config.appearance.initial_fit_percent / 100.0,
+                center_horizontally: true,
+            },
+            true,
+            0,
+        );
+    }
+    fn fit_page_with(&mut self, mode: FitMode, align: bool, page: usize) {
         if self.sizes.is_empty() {
             return;
         }
@@ -588,13 +616,20 @@ impl Pdvim {
                 vec2(size.x + next.x, size.y.max(next.y))
             });
         let gutter = self.config.appearance.page_gap * (end - page - 1) as f32;
-        self.set_zoom(if width {
+        let zoom = if mode.width {
             (self.viewport.width() - gutter).max(1.0) / size.x
         } else {
             self.viewport.height() / size.y
-        });
-        self.fit_mode = Some(width);
-        self.scroll.x = 0.0;
+        };
+        self.set_zoom(zoom * mode.factor);
+        self.fit_mode = Some(mode);
+        self.scroll.x = if mode.center_horizontally {
+            self.layout().spread(page).map_or(0.0, |spread| {
+                (spread.width() - self.viewport.width()).max(0.0) * 0.5
+            })
+        } else {
+            0.0
+        };
         if align {
             self.scroll.y = self.layout().offset(page, 0.0);
         }
