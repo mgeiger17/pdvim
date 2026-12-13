@@ -114,6 +114,7 @@ pub struct Pdvim {
     message: Option<(String, Instant)>,
     browser_result: Option<std::sync::mpsc::Receiver<std::io::Result<()>>>,
     editor_result: Option<std::sync::mpsc::Receiver<std::io::Result<()>>>,
+    file_requests: Option<std::sync::mpsc::Receiver<Vec<PathBuf>>>,
     frame: u64,
     last_save: Instant,
     last_motion: Instant,
@@ -200,6 +201,7 @@ impl Pdvim {
             message: None,
             browser_result: None,
             editor_result: None,
+            file_requests: None,
             frame: 0,
             last_save: Instant::now(),
             last_motion: Instant::now(),
@@ -213,6 +215,60 @@ impl Pdvim {
             app.find_pdf(&ctx);
         }
         app
+    }
+
+    /// Attach native document-open events, including any queued during startup.
+    pub fn set_file_requests(
+        &mut self,
+        receiver: std::sync::mpsc::Receiver<Vec<PathBuf>>,
+        ctx: &egui::Context,
+    ) {
+        self.file_requests = Some(receiver);
+        self.receive_file_requests(ctx);
+    }
+
+    fn receive_file_requests(&mut self, ctx: &egui::Context) {
+        loop {
+            let Some(files) = self.file_requests.as_ref().and_then(|r| r.try_recv().ok()) else {
+                break;
+            };
+            let mut files = files.into_iter();
+            if let Some(path) = files.next() {
+                self.open(path, None, ctx);
+                ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+                ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            }
+            for path in files {
+                self.new_window(Some(&path));
+            }
+        }
+    }
+
+    fn new_window(&mut self, file: Option<&Path>) {
+        match std::env::current_exe().and_then(|exe| {
+            let mut command = Command::new(exe);
+            command
+                .arg("--config")
+                .arg(&self.launch.config)
+                .arg("--data-dir")
+                .arg(&self.launch.data);
+            if let Some(path) = &self.launch.pdfium {
+                command.arg("--pdfium").arg(path);
+            }
+            if let Some(path) = file {
+                command.arg(path);
+            } else {
+                command.arg("--find");
+            }
+            command.spawn()
+        }) {
+            Ok(mut child) => {
+                std::thread::spawn(move || {
+                    let _ = child.wait();
+                });
+            }
+            Err(error) => self.notify(format!("Cannot open window: {error}")),
+        }
     }
 
     fn notify(&mut self, s: impl Into<String>) {
@@ -397,6 +453,7 @@ impl Pdvim {
         if ctx.current_pass_index() != 0 {
             return;
         }
+        self.receive_file_requests(ctx);
         if let Some(receiver) = &self.editor_result {
             use std::sync::mpsc::TryRecvError;
             match receiver.try_recv() {
@@ -958,28 +1015,7 @@ impl Pdvim {
                     self.notify("No PDF open");
                 }
             }
-            Action::NewWindow => {
-                match std::env::current_exe().and_then(|exe| {
-                    let mut command = Command::new(exe);
-                    command
-                        .arg("--find")
-                        .arg("--config")
-                        .arg(&self.launch.config)
-                        .arg("--data-dir")
-                        .arg(&self.launch.data);
-                    if let Some(path) = &self.launch.pdfium {
-                        command.arg("--pdfium").arg(path);
-                    }
-                    command.spawn()
-                }) {
-                    Ok(mut child) => {
-                        std::thread::spawn(move || {
-                            let _ = child.wait();
-                        });
-                    }
-                    Err(e) => self.notify(format!("Cannot open window: {e}")),
-                }
-            }
+            Action::NewWindow => self.new_window(None),
             Action::PreviousFile => {
                 let path = self.previous.clone().or_else(|| {
                     self.store

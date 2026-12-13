@@ -2,6 +2,7 @@ use super::*;
 use crate::test_support::TestDir;
 mod clipboard;
 mod double_page;
+mod file_requests;
 mod highlights;
 mod history;
 mod initial_fit;

@@ -1,9 +1,11 @@
 use anyhow::{Result, bail};
-use pdvim::{
-    app::{Launch, Pdvim},
-    config, pdf,
-};
+#[cfg(not(target_os = "macos"))]
+use pdvim::app::Pdvim;
+use pdvim::{app::Launch, config, pdf};
 use std::path::PathBuf;
+
+#[cfg(target_os = "macos")]
+mod macos;
 
 fn main() {
     if let Err(error) = run() {
@@ -83,6 +85,10 @@ fn run() -> Result<()> {
             .with_min_inner_size([420.0, 320.0]),
         ..Default::default()
     };
+    #[cfg(target_os = "macos")]
+    return macos::run(native, config, store, launch);
+
+    #[cfg(not(target_os = "macos"))]
     eframe::run_native(
         "Pdvim",
         native,

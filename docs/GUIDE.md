@@ -46,6 +46,21 @@ bindings. It supports macOS and glibc-based Linux on x86-64 and ARM64. The share
 library and its upstream licenses stay in `vendor/pdfium/`, outside Git.
 For a custom installation, set `PDVIM_PDFIUM` or pass `--pdfium /path/to/library`.
 
+### macOS Finder
+
+Build the native bundle with `sh scripts/package.sh`, then open
+`dist/pdvim.app` or move it to Applications. In Finder, choose **Open With >
+pdvim** for a PDF. The bundle registers PDF support without changing your default
+PDF application. Finder requests work both at startup and while pdvim is running;
+the first file opens in the receiving window, and additional files in the same
+selection open in independent windows. Saved reading positions are restored.
+
+For a native integration test in an active macOS graphical session, run
+`python3 scripts/test-macos-open.py /path/to/small-fixture.pdf` after packaging.
+The test uses an isolated copy of the app, configuration and history to check
+cold launch, warm opening, special characters and multiple documents. Python is
+only needed for this development test, not for pdvim itself.
+
 ### Arch Linux
 
 On Arch Linux x86_64, build and install the pacman package from this repository:
