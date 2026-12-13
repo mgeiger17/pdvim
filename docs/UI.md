@@ -39,6 +39,13 @@ keyboard handling for commands, files, recent files, marks, highlights and outli
    Titles retain the remaining space and four-space outline indentation. Text is ellipsized
    within disjoint column clips; hover reveals complete titles and metadata.
 
+File metadata and directory headers abbreviate the home directory as `~`.
+Paths are measured against the available text width and shortened in the middle,
+for example `~/Downloads/.../srt_pdf`. The first folder and direct parent folder
+are retained when possible; narrower columns prioritize the parent folder and,
+for unusually long names, its ending. Full paths remain available on hover and
+are always used for matching and opening files.
+
 The selected result has a flat accent-tinted background. Enter activates it;
 Escape dismisses the picker. Up/Down and Ctrl+k/j move selection. These bindings
 are configurable. Clicking a result also activates it. File explorers expose

@@ -288,14 +288,19 @@ impl Picker {
             .open(&mut open)
             .show(ctx, |ui| {
                 if let Some(dir) = &self.directory {
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(dir.display().to_string())
-                                .small()
-                                .color(palette.muted),
-                        )
-                        .truncate(),
+                    let font = egui::FontId::monospace(config.appearance.font_size - 1.0);
+                    let directory = row::fit_path(
+                        ui,
+                        &display_path(dir, &crate::config::home()),
+                        &font,
+                        palette.muted,
+                        ui.available_width(),
                     );
+                    ui.add(
+                        egui::Label::new(RichText::new(directory).font(font).color(palette.muted))
+                            .truncate(),
+                    )
+                    .on_hover_text(dir.display().to_string());
                 }
                 if character_mode {
                     ui.label(match self.kind {
@@ -517,6 +522,19 @@ fn ranked_with_history(
     matches.into_iter().map(|(i, _)| i).collect()
 }
 
+fn display_path(path: &Path, home: &Path) -> String {
+    if home.is_absolute()
+        && let Ok(relative) = path.strip_prefix(home)
+    {
+        return if relative.as_os_str().is_empty() {
+            "~".into()
+        } else {
+            Path::new("~").join(relative).display().to_string()
+        };
+    }
+    path.display().to_string()
+}
+
 pub fn is_pdf(path: &Path) -> bool {
     path.extension()
         .is_some_and(|s| s.eq_ignore_ascii_case("pdf"))
@@ -525,6 +543,29 @@ pub fn is_pdf(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn displayed_paths_abbreviate_only_the_exact_home_directory() {
+        let home = Path::new("/Users/reader");
+        for (path, expected) in [
+            ("/Users/reader", "~"),
+            ("/Users/reader/Downloads/srt_pdf", "~/Downloads/srt_pdf"),
+            (
+                "/Users/reader/OneDrive/Shared Documents",
+                "~/OneDrive/Shared Documents",
+            ),
+            ("/Users/reader2/Downloads", "/Users/reader2/Downloads"),
+            ("/Volumes/External/Papers", "/Volumes/External/Papers"),
+            ("Downloads", "Downloads"),
+            ("", ""),
+        ] {
+            assert_eq!(display_path(Path::new(path), home), expected);
+        }
+        assert_eq!(
+            display_path(Path::new("./Downloads"), Path::new(".")),
+            "./Downloads"
+        );
+    }
 
     fn file_row(path: &str) -> Row {
         let path = PathBuf::from(path);
