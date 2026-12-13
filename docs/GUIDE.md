@@ -388,6 +388,18 @@ and accented names. Matching covers both the filename and the displayed path;
 capitalization does not change match scores.
 With an empty query, history ranks first, with alphabetical ties. The separate
 recent-file picker (`Space r`) keeps strict last-access order when unfiltered.
+
+File queries accept space-separated terms across folder names and filenames.
+For example, `Downloads research report` matches
+`~/Downloads/research/annual-report.pdf`. Every term must match, but their order
+does not matter; `report Downloads research` works too. Matching remains fuzzy
+and case-insensitive, so abbreviations such as `dwnlds rsrch rpt` also work.
+Repeated whitespace is ignored. This also applies to recent files and the file
+explorer; a path fragment such as `Downloads/research` can be a single term.
+These are filters over discovered paths, not new scan roots or strict directory
+boundaries. Configured include/exclude paths and permission handling still apply.
+Commands, PDF text search, outlines and highlight queries keep their existing
+matching behavior.
 Existing databases are migrated automatically; old entries start at one visit.
 
 The PDF finder scans in the background and can be cancelled by closing the

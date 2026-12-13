@@ -474,17 +474,29 @@ fn ranked_with_history(
     }
     let matcher = SkimMatcherV2::default().ignore_case();
     let query = query.to_lowercase();
+    let terms = query.split_whitespace().collect::<Vec<_>>();
     let mut matches = rows
         .iter()
         .enumerate()
         .filter_map(|(i, row)| {
-            let score = if query.is_empty() {
-                Some(0)
-            } else {
-                matcher.fuzzy_match(
+            let score = match &row.target {
+                Target::File(_) | Target::Directory(_) if terms.is_empty() => Some(0),
+                Target::File(path) | Target::Directory(path) => {
+                    let name = row.label.to_lowercase();
+                    let path = path.to_string_lossy().to_lowercase();
+                    // File terms are unordered AND filters over names and full paths.
+                    terms.iter().try_fold(0_i64, |score, term| {
+                        matcher
+                            .fuzzy_match(&name, term)
+                            .max(matcher.fuzzy_match(&path, term))
+                            .map(|value| score + value)
+                    })
+                }
+                _ if query.is_empty() => Some(0),
+                _ => matcher.fuzzy_match(
                     &format!("{} {}", row.label, row.detail).to_lowercase(),
                     &query,
-                )
+                ),
             };
             let bonus = match &row.target {
                 Target::File(path) => history.get(path).copied().unwrap_or(0),
@@ -513,6 +525,156 @@ pub fn is_pdf(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn file_row(path: &str) -> Row {
+        let path = PathBuf::from(path);
+        Row {
+            label: path.file_name().unwrap().to_string_lossy().into_owned(),
+            detail: path.parent().unwrap().display().to_string(),
+            target: Target::File(path),
+        }
+    }
+
+    #[test]
+    fn file_terms_match_folders_and_names_in_any_order_without_case_sensitivity() {
+        let rows = [
+            "/home/reader/Downloads/research/annual-report.pdf",
+            "/home/reader/Documents/research/annual-report.pdf",
+            "/home/reader/Downloads/invoices/letter.pdf",
+            "/home/reader/Downloads/other/annual-report.pdf",
+        ]
+        .map(file_row);
+        for query in [
+            "Downloads research annual",
+            "ANNUAL RESEARCH DOWNLOADS",
+            " dwnlds\t rsrch\n annl ",
+            "Downloads/research annual-report",
+        ] {
+            assert_eq!(ranked(&rows, query), [0], "query: {query}");
+        }
+        assert!(ranked(&rows, "Downloads research nonexistent").is_empty());
+    }
+
+    #[test]
+    fn multi_term_history_boosts_only_matching_files_and_blank_queries_preserve_order() {
+        let rows = [
+            "/home/reader/Downloads/A/report.pdf",
+            "/home/reader/Downloads/B/report.pdf",
+            "/home/reader/Documents/C/report.pdf",
+        ]
+        .map(file_row);
+        let history = history_scores(&[
+            Recent {
+                path: "/home/reader/Documents/C/report.pdf".into(),
+                title: "report.pdf".into(),
+                visits: 100,
+            },
+            Recent {
+                path: "/home/reader/Downloads/B/report.pdf".into(),
+                title: "report.pdf".into(),
+                visits: 20,
+            },
+        ]);
+        for query in ["Downloads report", "report downloads", "REPORT DOWNLOADS"] {
+            assert_eq!(ranked_with_history(&rows, query, &history, true), [1, 0]);
+        }
+        for query in ["", "  \t\n"] {
+            assert_eq!(ranked(&rows, query), [0, 1, 2]);
+            assert_eq!(ranked_with_history(&rows, query, &history, true), [2, 1, 0]);
+        }
+    }
+
+    #[test]
+    fn folder_terms_support_spaces_unicode_and_explorer_targets() {
+        let mut row =
+            file_row("/home/reader/OneDrive/Shared Documents/\u{00dc}bungen/Linear Algebra.pdf");
+        row.detail.clear();
+        assert_eq!(
+            ranked(&[row], "ONEDRIVE shared documents \u{00fc}BG linear ALG"),
+            [0]
+        );
+        let row = Row {
+            label: "Research Notes/".into(),
+            detail: String::new(),
+            target: Target::Directory("/home/reader/Downloads/Research Notes".into()),
+        };
+        assert_eq!(ranked(&[row], "downloads notes rsrch"), [0]);
+    }
+
+    #[test]
+    fn non_file_queries_keep_whole_query_ordering() {
+        let rows = [Row {
+            label: "Alpha Beta".into(),
+            detail: String::new(),
+            target: Target::Command(Action::FitWidth),
+        }];
+        assert_eq!(ranked(&rows, "alpha beta"), [0]);
+        assert!(ranked(&rows, "beta alpha").is_empty());
+    }
+
+    #[test]
+    fn multi_term_queries_can_be_typed_and_confirmed_in_each_file_picker() {
+        let config: Config = toml::from_str(crate::config::DEFAULT_CONFIG).unwrap();
+        let expected = PathBuf::from("/home/reader/Downloads/research/annual-report.pdf");
+        for kind in [Kind::Files, Kind::Recent, Kind::Explorer] {
+            let ctx = egui::Context::default();
+            let rows = [
+                "/home/reader/Documents/research/annual-report.pdf",
+                "/home/reader/Downloads/research/annual-report.pdf",
+            ]
+            .map(file_row)
+            .to_vec();
+            let mut picker = Picker::new(kind, "Files", rows);
+            let _ = ctx.run(egui::RawInput::default(), |ctx| {
+                assert!(picker.show(ctx, &config).is_none());
+            });
+            let _ = ctx.run(egui::RawInput {
+                events: vec![
+                    egui::Event::Text("Downloads research annual".into()),
+                    egui::Event::Key {
+                        key: egui::Key::Enter,
+                        physical_key: None,
+                        pressed: true,
+                        repeat: false,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+                ..Default::default()
+            }, |ctx| {
+                assert!(matches!(picker.show(ctx, &config), Some(Outcome::Selected(Target::File(path))) if path == expected));
+            });
+        }
+    }
+
+    #[test]
+    fn background_finder_filters_folder_terms_while_discovering_files() {
+        let dir = crate::test_support::TestDir::new();
+        for folder in [
+            "Downloads/research",
+            "Documents/research",
+            "Downloads/invoices",
+        ] {
+            std::fs::create_dir_all(dir.0.join(folder)).unwrap();
+            std::fs::write(dir.0.join(folder).join("annual-report.pdf"), b"fixture").unwrap();
+        }
+        let mut config: Config = toml::from_str(crate::config::DEFAULT_CONFIG).unwrap();
+        config.files.search_root = dir.0.display().to_string();
+        config.files.include_paths.clear();
+        let mut picker = Picker::files(&config.files, &[], egui::Context::default());
+        picker.query = "Downloads research annual".into();
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while picker.scanning {
+            picker.update();
+            assert!(std::time::Instant::now() < until);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert_eq!(picker.rows.len(), 3);
+        assert_eq!(picker.filtered.len(), 1);
+        let expected = dir.0.join("Downloads/research/annual-report.pdf");
+        assert!(
+            matches!(&picker.rows[picker.filtered[0]].target, Target::File(path) if *path == expected)
+        );
+    }
 
     #[test]
     fn highlight_deletion_uses_exact_ids_never_fuzzy_numbers_or_text() {

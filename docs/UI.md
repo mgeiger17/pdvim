@@ -52,6 +52,10 @@ character, file title, page and full path. The recent-file list preserves access
 order when unfiltered; fuzzy scores rank filtered results with stable ties.
 The full PDF finder adds bounded recency/frequency bonuses to fuzzy scores,
 with alphabetical ties. Background batches preserve a manually moved selection.
+File and directory queries split on whitespace into unordered AND terms. Each
+term fuzzy-matches the display name or full target path, case-insensitively.
+History bonuses are applied only after every term matches. Other result types
+retain their existing whole-query matching semantics.
 
 PDF text search uses the same typography and colors but appears in a compact
 bottom bar to keep the actual document and highlighted matches visible.
