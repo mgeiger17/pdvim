@@ -228,10 +228,7 @@ impl Pdvim {
     }
 
     fn receive_file_requests(&mut self, ctx: &egui::Context) {
-        loop {
-            let Some(files) = self.file_requests.as_ref().and_then(|r| r.try_recv().ok()) else {
-                break;
-            };
+        while let Some(files) = self.file_requests.as_ref().and_then(|r| r.try_recv().ok()) {
             let mut files = files.into_iter();
             if let Some(path) = files.next() {
                 self.open(path, None, ctx);
